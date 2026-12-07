@@ -2463,6 +2463,11 @@ export function TransactionsList() {
 export function Assets() {
   const { chain } = useParams();
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [chain]);
 
   const s = useApi(async () => {
     const [supRes, metaRes, traceRes] = await Promise.all([
@@ -2522,6 +2527,12 @@ export function Assets() {
         i.denom.toLowerCase().includes(q.trim().toLowerCase()) ||
         i.name.toLowerCase().includes(q.trim().toLowerCase()),
       );
+      const pageSize = 20;
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const startIdx = (safePage - 1) * pageSize;
+      const paged = filtered.slice(startIdx, startIdx + pageSize);
+
       return (<>
         <div className="gov-head">
           <div>
@@ -2540,19 +2551,48 @@ export function Assets() {
           className="gov-search"
           style={{ marginBottom: 14, width: '100%' }}
           value={q}
-          onChange={e => setQ(e.target.value)}
+          onChange={e => { setQ(e.target.value); setPage(1); }}
           placeholder="Search asset symbol, name, or ibc/ denom..."
         />
 
         <Table
           head={['Asset', 'Type', 'Total Supply', 'Base Denom']}
-          rows={filtered.map(a => [
+          rows={paged.map(a => [
             <span key="s"><b>{a.symbol}</b> <small className="muted">{a.name !== a.symbol ? `(${a.name})` : ''}</small></span>,
             <span key="k" className={a.kind === 'Native' ? 'pill ok' : 'card-badge'}>{a.kind}</span>,
             <span key="am" className="mono">{fmt(a.amount, a.decimals)} {a.symbol}</span>,
             <span key="d" className="mono muted">{a.denom.length > 28 ? short(a.denom, 12) : a.denom} <Copy text={a.denom} /></span>,
           ])}
         />
+
+        {filtered.length > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 10, flexWrap: 'wrap' }}>
+            <span className="muted" style={{ fontSize: 13 }}>
+              Showing {startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)} of {filtered.length}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                className="stake-btn ghost"
+                style={{ padding: '5px 12px', fontSize: 12 }}
+                disabled={safePage <= 1}
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+              >
+                ← Prev
+              </button>
+              <span className="mono" style={{ fontSize: 12, padding: '0 6px' }}>
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                className="stake-btn ghost"
+                style={{ padding: '5px 12px', fontSize: 12 }}
+                disabled={safePage >= totalPages}
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+        )}
       </>);
     }}</Load>
   );
