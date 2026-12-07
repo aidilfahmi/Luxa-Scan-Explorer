@@ -48,6 +48,32 @@
     }
   },
   {
+    "id": "luxa-codeblocklabs",
+    "name": "LUXA — CodeBlockLabs",
+    "chainId": "luxa-1",
+    "type": "mainnet",
+    "prefix": "luxa",
+    "denom": "uluxa",
+    "display": "LUXA",
+    "decimals": 6,
+    "lcd": "https://luxa-api.codeblocklabs.com",
+    "rpc": "https://luxa-rpc.codeblocklabs.com",
+    "logo": "/logos/logo_luxa.png",
+    "gasPriceStep": {
+      "low": 0.01,
+      "average": 0.025,
+      "high": 0.05
+    },
+    "website": "https://codeblocklabs.com",
+    "assets": [
+      { "denom": "ushard", "display": "SHARD", "decimals": 6 },
+      { "denom": "uosmo", "display": "OSMO (IBC)", "decimals": 6 }
+    ],
+    "ibcNotes": {
+      "channel-0": "Osmosis testnet · not for use"
+    }
+  },
+  {
     "id": "osmosis",
     "name": "Osmosis",
     "chainId": "osmosis-1",
