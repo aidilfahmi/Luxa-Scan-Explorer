@@ -30,7 +30,7 @@ export async function sendVoteTx({ proposalId, option, govVersion = 'v1' }) {
       voter,
       [message],
       'auto',
-      'Voted via LUXA Explorer',
+      'Voted via Scan Explorer',
     );
     if (result.code !== 0) throw new Error(result.rawLog || 'Vote transaction failed');
     return result.transactionHash;

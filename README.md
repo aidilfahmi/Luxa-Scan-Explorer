@@ -1,9 +1,9 @@
 <img width="1336" height="607" alt="image" src="https://github.com/user-attachments/assets/bcc045a0-08b8-4ac2-9f3b-25e8635b22c4" />
 
 
-# LUXA Explorer (React)
+# Scan Explorer
 
-Open-source, zero-backend block explorer for the **LUXA Network (`luxa-1`)** and the broader Cosmos ecosystem, built with React, Vite, TypeScript, and React Router. It reads directly from public Cosmos SDK LCD (REST) endpoints—no backend or indexer required.
+Open-source, zero-backend block explorer for the **LUXA Network (`luxa-1`)** and the broader Cosmos ecosystem, built with React, Vite, TypeScript, and React Router. Scan Explorer reads directly from public Cosmos SDK LCD (REST) endpoints—no backend or indexer required.
 
 **Supported Networks out of the box:** LUXA (`luxa-1`), Osmosis (`osmosis-1`), Cosmos Hub (`cosmoshub-4`), Celestia (`celestia`), Akash (`akashnet-2`), Injective (`injective-1`), and GenesisL1 (`genesis_29-2`).
 
@@ -93,7 +93,7 @@ Apache-2.0
 
 ## Ecosystem Contributors
 
-Validators and community builders who contributed networks, RPC/LCD endpoints, or code to **LUXA Explorer**:
+Validators and community builders who contributed networks, RPC/LCD endpoints, or code to **Scan Explorer**:
 
 | Validator / Contributor | Role | Contribution |
 | :--- | :--- | :--- |

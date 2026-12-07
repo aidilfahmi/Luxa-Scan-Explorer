@@ -44,7 +44,7 @@ export async function sendStakeTx({
         delegator,
         messages,
         'auto',
-        'Claimed via LUXA Explorer',
+        'Claimed via Scan Explorer',
       );
       if (result.code !== 0) throw new Error(result.rawLog || 'Claim failed');
       return result.transactionHash;
@@ -70,7 +70,7 @@ export async function sendStakeTx({
       delegator,
       [message],
       'auto',
-      type === 'undelegate' ? 'Undelegated via LUXA Explorer' : 'Staked via LUXA Explorer',
+      type === 'undelegate' ? 'Undelegated via Scan Explorer' : 'Staked via Scan Explorer',
     );
     if (result.code !== 0) throw new Error(result.rawLog || 'Staking transaction failed');
     return result.transactionHash;

@@ -45,7 +45,7 @@ export function ProModal({
           </div>
 
           <div className="luxa-modal-heading">
-            <span className="luxa-modal-kicker">LUXA Explorer</span>
+            <span className="luxa-modal-kicker">Scan Explorer</span>
             <h3 id="luxa-modal-title">{title}</h3>
           </div>
 

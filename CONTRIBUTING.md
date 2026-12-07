@@ -1,4 +1,4 @@
-# Contributing to LUXA Explorer
+# Contributing to Scan Explorer
 
 Thank you for contributing to open-source, zero-backend infrastructure for the **LUXA Network (`luxa-1`)** and the broader Cosmos ecosystem. We welcome contributions from frontend engineers, validator operators, RPC/LCD providers, and technical writers.
 

@@ -87,7 +87,7 @@ function Shell() {
       <header>
         <Link className="brand" to={'/' + C.id}>
           {C.logo && logoOk && <img src={C.logo} alt="" width="30" height="30" onError={() => setLogoOk(false)} />}
-          {C.name} <span>Explorer</span>
+          Scan <span>Explorer</span>
         </Link>
         <nav>
           <NavLink to={'/' + C.id} end><HomeIcon size={16} /> Home</NavLink>

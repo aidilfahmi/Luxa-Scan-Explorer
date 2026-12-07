@@ -1517,7 +1517,7 @@ export function Contributors() {
         <div>
           <h2 className="anode-section-title">Ecosystem Contributors</h2>
           <p className="anode-section-sub">
-            Validators and builders contributing code, RPC/LCD endpoints, or networks to LUXA Explorer
+            Validators and builders contributing code, RPC/LCD endpoints, or networks to Scan Explorer
           </p>
         </div>
         <a
