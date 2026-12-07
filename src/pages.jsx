@@ -106,6 +106,72 @@ async function consensusAddressFromValidator(validator) {
   return [...hash.slice(0, 20)].map(byte => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+function bech32Polymod(values) {
+  const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const v of values) {
+    const b = chk >> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i += 1) if ((b >> i) & 1) chk ^= GEN[i];
+  }
+  return chk;
+}
+function bech32HrpExpand(hrp) {
+  const ret = [];
+  for (let i = 0; i < hrp.length; i += 1) ret.push(hrp.charCodeAt(i) >> 5);
+  ret.push(0);
+  for (let i = 0; i < hrp.length; i += 1) ret.push(hrp.charCodeAt(i) & 31);
+  return ret;
+}
+function bech32Encode(hrp, data5bit) {
+  const combined = [...data5bit, 0, 0, 0, 0, 0, 0];
+  const mod = bech32Polymod([...bech32HrpExpand(hrp), ...combined]) ^ 1;
+  const chk = [];
+  for (let i = 0; i < 6; i += 1) chk.push((mod >> (5 * (5 - i))) & 31);
+  return `${hrp}1${[...data5bit, ...chk].map(d => BECH32_CHARSET[d]).join('')}`;
+}
+function bech32DecodeWords(addr) {
+  const pos = (addr || '').lastIndexOf('1');
+  if (pos < 1 || pos + 7 > addr.length) return null;
+  const data = [];
+  for (let i = pos + 1; i < addr.length; i += 1) {
+    const idx = BECH32_CHARSET.indexOf(addr[i].toLowerCase());
+    if (idx === -1) return null;
+    data.push(idx);
+  }
+  return data.slice(0, -6);
+}
+function valoperToAccount(valoper, prefix) {
+  try {
+    const words = bech32DecodeWords(valoper);
+    return words ? bech32Encode(prefix, words) : '';
+  } catch {
+    return '';
+  }
+}
+function hexToBech32(hex, hrp) {
+  try {
+    const bytes = (hex || '').match(/.{1,2}/g)?.map(b => parseInt(b, 16)) || [];
+    if (!bytes.length) return '';
+    const words = [];
+    let acc = 0;
+    let bits = 0;
+    for (const value of bytes) {
+      acc = (acc << 8) | value;
+      bits += 8;
+      while (bits >= 5) {
+        bits -= 5;
+        words.push((acc >> bits) & 31);
+      }
+    }
+    if (bits > 0) words.push((acc << (5 - bits)) & 31);
+    return bech32Encode(hrp, words);
+  } catch {
+    return '';
+  }
+}
+
 export function Networks({ chains: networkList = chains, onSelectChain } = {}) {
   const [tab, setTab] = useState('All');
   const mainnets = networkList.filter(chain => (chain.type || 'mainnet') === 'mainnet');
@@ -147,7 +213,7 @@ export function Networks({ chains: networkList = chains, onSelectChain } = {}) {
       </div>
 
       <p className="err" role="note" style={{ margin: '0 0 16px' }}>
-        Duplicate chains are not accepted. Add each blockchain only once; list validator RPC/LCD endpoints under Contributors.
+        Only non-existing chains are accepted. Duplicate chains or custom promotional entries are rejected — every network and contributor follows the same unified standard.
       </p>
 
       {visible.length === 0 ? (
@@ -395,9 +461,192 @@ export function Validators() {
   const { chain } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get('q') || '');
-  const [showUptime, setShowUptime] = useState(false);
-  const [uptimePage, setUptimePage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState('active');
   const [valPage, setValPage] = useState(1);
+  const validatorQuery = query.trim();
+
+  useEffect(() => {
+    setQuery(searchParams.get('q') || '');
+  }, [searchParams]);
+
+  useEffect(() => {
+    setValPage(1);
+  }, [query, chain, statusFilter]);
+
+  const s = useApi(async () => {
+    const res = await api('/cosmos/staking/v1beta1/validators?pagination.limit=300');
+    return (res?.validators || []).sort((a, b) => (BigInt(b.tokens) > BigInt(a.tokens) ? 1 : -1));
+  }, [chain]);
+
+  return (
+    <Load s={s}>{allVals => {
+      const bondedVals = allVals.filter(x => x.status === 'BOND_STATUS_BONDED' && !x.jailed);
+      const total = bondedVals.reduce((t, x) => t + BigInt(x.tokens), 0n) || 1n;
+      const maxTokens = bondedVals.length ? BigInt(bondedVals[0].tokens) : 0n;
+      const rankByAddress = new Map(bondedVals.map((validator, index) => [validator.operator_address, index + 1]));
+
+      const byStatus = allVals.filter(x => {
+        if (statusFilter === 'active') return x.status === 'BOND_STATUS_BONDED' && !x.jailed;
+        if (statusFilter === 'inactive') return x.status !== 'BOND_STATUS_BONDED' && !x.jailed;
+        if (statusFilter === 'jailed') return Boolean(x.jailed);
+        return true;
+      });
+
+      const filteredValidators = validatorQuery
+        ? byStatus.filter(validator => {
+          const moniker = validator.description?.moniker || '';
+          return `${moniker} ${validator.operator_address}`.toLowerCase().includes(validatorQuery.toLowerCase());
+        })
+        : byStatus;
+      const totalValPages = Math.max(1, Math.ceil(filteredValidators.length / VALIDATORS_PER_PAGE));
+      const safeValPage = Math.min(valPage, totalValPages);
+      const pagedValidators = filteredValidators.slice(
+        (safeValPage - 1) * VALIDATORS_PER_PAGE,
+        safeValPage * VALIDATORS_PER_PAGE,
+      );
+
+      return (<>
+        <div className="gov-head" style={{ alignItems: 'center', marginBottom: 12 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Validators ({filteredValidators.length})</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>
+              Compare commission, delegations, status, and voting power. Click any validator for full details &amp; delegators.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Link to={to('/uptime')} className="stake-btn ghost" style={{ textDecoration: 'none' }}>Live Uptime →</Link>
+            <Link to={to('/calculator')} className="stake-btn ghost" style={{ textDecoration: 'none' }}>Staking Calculator →</Link>
+          </div>
+        </div>
+
+        <div className="val-toolbar">
+          <input
+            type="search"
+            className="val-filter-input"
+            placeholder="Search by validator name or valoper address..."
+            aria-label="Filter validators"
+            value={query}
+            onChange={event => {
+              const value = event.target.value;
+              setQuery(value);
+              setSearchParams(value ? { q: value } : {}, { replace: true });
+            }}
+          />
+          <select
+            className="gov-select"
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+            aria-label="Filter validator status"
+          >
+            <option value="active">Active ({bondedVals.length})</option>
+            <option value="inactive">Inactive ({allVals.filter(x => x.status !== 'BOND_STATUS_BONDED' && !x.jailed).length})</option>
+            <option value="jailed">Jailed ({allVals.filter(x => x.jailed).length})</option>
+            <option value="all">All ({allVals.length})</option>
+          </select>
+        </div>
+        {validatorQuery && <p className="muted">Search results for “{validatorQuery}”</p>}
+
+        {filteredValidators.length > 0 ? (
+          <>
+            <Table
+              head={['#', 'Name', 'Commission', 'Max Commission', 'Status', 'Delegations', 'Power']}
+              rows={pagedValidators.map(x => {
+                const isActive = x.status === 'BOND_STATUS_BONDED' && !x.jailed;
+                const pct = isActive ? Number((BigInt(x.tokens) * 10000n) / total) / 100 : 0;
+                const barPct = isActive && maxTokens > 0n ? Number((BigInt(x.tokens) * 10000n) / maxTokens) / 100 : 0;
+                const moniker = x.description?.moniker || 'Unnamed Validator';
+                const identity = x.description?.identity || '';
+                const rank = rankByAddress.get(x.operator_address);
+                const rate = Number(x.commission?.commission_rates?.rate || 0) * 100;
+                const maxRate = Number(x.commission?.commission_rates?.max_rate || 0) * 100;
+
+                return [
+                  <span key="rk" className="val-rank">{rank ? `#${rank}` : '—'}</span>,
+                  <Link key="nm" to={to('/validators/' + x.operator_address)} className="val-cell" style={{ textDecoration: 'none', color: 'inherit' }}>
+                    <ValidatorAvatar
+                      moniker={moniker}
+                      identity={identity}
+                      customSrc={getValidatorLogo(x)}
+                      size={36}
+                    />
+                    <div className="val-meta">
+                      <span className="val-name" style={{ color: 'var(--ac)' }}>{moniker}</span>
+                      <code className="val-addr">{short(x.operator_address, 12)}</code>
+                    </div>
+                  </Link>,
+                  <span key="cm" className="val-comm">{rate.toFixed(2)}%</span>,
+                  <span key="mc" className="muted">{maxRate.toFixed(2)}%</span>,
+                  x.jailed
+                    ? <span key="st" className="pill bad">Jailed</span>
+                    : isActive
+                      ? <span key="st" className="pill ok">Active</span>
+                      : <span key="st" className="pill">Inactive</span>,
+                  <span key="dl" title={`${fmt(x.tokens)} ${C.display}`}>{fmtCompact(x.tokens)}</span>,
+                  <div key="pw" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="val-share">{pct.toFixed(2)}%</span>
+                    <div className="bar" style={{ width: 64 }}><i style={{ width: barPct + '%' }} /></div>
+                  </div>,
+                ];
+              })}
+            />
+            {totalValPages > 1 && (
+              <div className="val-uptime-pager">
+                <button
+                  type="button"
+                  className="val-page-btn"
+                  onClick={() => setValPage(page => Math.max(1, page - 1))}
+                  disabled={safeValPage <= 1}
+                >
+                  ← Prev
+                </button>
+                <span className="val-page-info">
+                  Page <strong>{safeValPage}</strong> of <strong>{totalValPages}</strong> ({filteredValidators.length} validators)
+                </span>
+                <button
+                  type="button"
+                  className="val-page-btn"
+                  onClick={() => setValPage(page => Math.min(totalValPages, page + 1))}
+                  disabled={safeValPage >= totalValPages}
+                >
+                  Next →
+                </button>
+              </div>
+            )}
+          </>
+        ) : <p className="muted">No validators match “{validatorQuery}”.</p>}
+
+        <div className="card" style={{ padding: 20, marginTop: 22 }}>
+          <h4 style={{ margin: '0 0 6px' }}>What does validator commission mean?</h4>
+          <p className="muted" style={{ margin: '0 0 14px', fontSize: 13 }}>
+            Commission is a percentage of staking rewards retained by the validator, not a fee on your delegated principal. Compare the current rate with its maximum and maximum daily change. Use the staking calculator to model rewards after commission.
+          </p>
+          <h4 style={{ margin: '0 0 6px' }}>Does active status guarantee reliability?</h4>
+          <p className="muted" style={{ margin: '0 0 14px', fontSize: 13 }}>
+            Active status means the validator is in the current consensus set. It is not a lifetime uptime score or a guarantee against future downtime or slashing. A jailed or inactive validator generally does not earn ordinary block rewards until it returns to the active set.
+          </p>
+          <h4 style={{ margin: '0 0 6px' }}>Why compare voting power?</h4>
+          <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+            Voting power shows the share of consensus stake delegated to a validator. Consider concentration as well as price, operator transparency and governance participation. A low commission alone does not establish quality or safety.
+          </p>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
+            <Link to={to('/calculator')}>Staking calculator</Link>
+            <span>·</span>
+            <Link to={to('/uptime')}>Validator uptime</Link>
+            <span>·</span>
+            <Link to={to('/staking')}>Delegate / Stake</Link>
+            <span>·</span>
+            <Link to={to('/parameters')}>Network parameters</Link>
+          </div>
+        </div>
+      </>);
+    }}</Load>
+  );
+}
+
+export function Uptime() {
+  const { chain } = useParams();
+  const [query, setQuery] = useState('');
+  const [uptimePage, setUptimePage] = useState(1);
   const [uptimeRefresh, setUptimeRefresh] = useState(0);
   const [uptimeLoading, setUptimeLoading] = useState(false);
   const [uptimeRows, setUptimeRows] = useState([]);
@@ -406,13 +655,8 @@ export function Validators() {
   const validatorQuery = query.trim();
 
   useEffect(() => {
-    setQuery(searchParams.get('q') || '');
-  }, [searchParams]);
-
-  useEffect(() => {
     setUptimePage(1);
-    setValPage(1);
-  }, [query, chain, showUptime]);
+  }, [query, chain]);
 
   const s = useApi(async () => (await api(BONDED)).validators.sort((a, b) => (BigInt(b.tokens) > BigInt(a.tokens) ? 1 : -1)), [chain]);
   const validators = s.data || [];
@@ -420,7 +664,7 @@ export function Validators() {
   const loadValidatorUptime = () => setUptimeRefresh(value => value + 1);
 
   useEffect(() => {
-    if (!showUptime || !validators.length) return undefined;
+    if (!validators.length) return undefined;
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -542,25 +786,10 @@ export function Validators() {
       });
 
     return () => controller.abort();
-  }, [showUptime, validators, chain, uptimeRefresh]);
+  }, [validators, chain, uptimeRefresh]);
 
   return (
     <Load s={s}>{v => {
-      const total = v.reduce((t, x) => t + BigInt(x.tokens), 0n) || 1n;
-      const maxTokens = v.length ? BigInt(v[0].tokens) : 0n;
-      const rankByAddress = new Map(v.map((validator, index) => [validator.operator_address, index + 1]));
-      const filteredValidators = validatorQuery
-        ? v.filter(validator => {
-          const moniker = validator.description?.moniker || '';
-          return `${moniker} ${validator.operator_address}`.toLowerCase().includes(validatorQuery.toLowerCase());
-        })
-        : v;
-      const totalValPages = Math.max(1, Math.ceil(filteredValidators.length / VALIDATORS_PER_PAGE));
-      const safeValPage = Math.min(valPage, totalValPages);
-      const pagedValidators = filteredValidators.slice(
-        (safeValPage - 1) * VALIDATORS_PER_PAGE,
-        safeValPage * VALIDATORS_PER_PAGE,
-      );
       const filteredUptime = uptimeRows.filter(row =>
         !validatorQuery || `${row.moniker} ${row.operatorAddress}`.toLowerCase().includes(validatorQuery.toLowerCase()),
       );
@@ -570,9 +799,18 @@ export function Validators() {
         (safeUptimePage - 1) * UPTIME_PER_PAGE,
         safeUptimePage * UPTIME_PER_PAGE,
       );
-      const vpHeader = <>Voting power (<LogoOrText logo={C.logo} label={C.display} size={15} />)</>;
+
       return (<>
-        <h2>Active validators ({validatorQuery ? `${filteredValidators.length} of ${v.length}` : v.length})</h2>
+        <div className="gov-head" style={{ alignItems: 'center', marginBottom: 12 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Validator Uptime — {C.name} ({v.length} active)</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>
+              Live commit signatures across recent blocks. Click any validator to inspect details.
+            </p>
+          </div>
+          <Link to={to('/validators')} className="stake-btn ghost" style={{ textDecoration: 'none' }}>← All Validators</Link>
+        </div>
+
         <div className="val-toolbar">
           <input
             type="search"
@@ -580,161 +818,244 @@ export function Validators() {
             placeholder="Filter by validator name or address"
             aria-label="Filter validators"
             value={query}
-            onChange={event => {
-              const value = event.target.value;
-              setQuery(value);
-              setSearchParams(value ? { q: value } : {}, { replace: true });
-            }}
+            onChange={event => setQuery(event.target.value)}
           />
           <button
             type="button"
-            className={`uptime-toggle-btn ${showUptime ? 'is-active' : ''}`}
-            onClick={() => setShowUptime(value => !value)}
-            aria-pressed={showUptime}
+            className="val-refresh-btn"
+            onClick={loadValidatorUptime}
+            disabled={uptimeLoading}
           >
-            <span className="uptime-pulse" aria-hidden="true" />
-            <span>Uptime</span>
+            {uptimeLoading ? 'Refreshing…' : 'Refresh Uptime'}
           </button>
         </div>
-        {validatorQuery && <p className="muted">Search results for “{validatorQuery}”</p>}
-        {showUptime ? (
-          <section className="val-uptime-panel">
-            <div className="val-uptime-head">
-              <div>
-                <h3 className="val-uptime-title">Network Validator Uptime</h3>
-                <p className="val-uptime-sub">
-                  Recent commit signatures across up to {uptimeBlockCount || 40} blocks. Showing {pagedUptime.length} of {filteredUptime.length} validators (Page {safeUptimePage} of {totalUptimePages}).
-                </p>
-              </div>
-              <button
-                type="button"
-                className="val-refresh-btn"
-                onClick={loadValidatorUptime}
-                disabled={uptimeLoading}
-              >
-                {uptimeLoading ? 'Refreshing…' : 'Refresh Uptime'}
-              </button>
+
+        <section className="val-uptime-panel">
+          <div className="val-uptime-head">
+            <div>
+              <h3 className="val-uptime-title">Network Validator Uptime</h3>
+              <p className="val-uptime-sub">
+                Recent commit signatures across up to {uptimeBlockCount || 40} blocks. Showing {pagedUptime.length} of {filteredUptime.length} validators (Page {safeUptimePage} of {totalUptimePages}).
+              </p>
             </div>
-            {uptimeError && <p className="err" role="alert">Could not load validator uptime: {uptimeError}</p>}
-            {uptimeLoading && <p className="muted" role="status">Loading recent block signatures…</p>}
-            {!uptimeLoading && !uptimeError && !uptimeRows.length && <p className="muted">No uptime data available.</p>}
-            {pagedUptime.length > 0 && (
-              <div className="val-uptime-list">
-                {pagedUptime.map((row, index) => (
-                  <div key={row.operatorAddress || `${row.moniker}-${index}`} className="val-uptime-row">
-                    <div className="val-uptime-left">
-                      <ValidatorAvatar
-                        moniker={row.moniker}
-                        identity={row.validator.description?.identity || ''}
-                        customSrc={getValidatorLogo(row.validator)}
-                        size={40}
-                      />
-                      <div>
-                        <div className="val-uptime-name">{row.moniker}</div>
-                        <div className="val-uptime-pct">
-                          {row.uptimePct === null ? 'Uptime unavailable' : `${row.uptimePct}% Uptime`}
-                        </div>
+          </div>
+          {uptimeError && <p className="err" role="alert">Could not load validator uptime: {uptimeError}</p>}
+          {uptimeLoading && <p className="muted" role="status">Loading recent block signatures…</p>}
+          {!uptimeLoading && !uptimeError && !uptimeRows.length && <p className="muted">No uptime data available.</p>}
+          {pagedUptime.length > 0 && (
+            <div className="val-uptime-list">
+              {pagedUptime.map((row, index) => (
+                <div key={row.operatorAddress || `${row.moniker}-${index}`} className="val-uptime-row">
+                  <div className="val-uptime-left">
+                    <ValidatorAvatar
+                      moniker={row.moniker}
+                      identity={row.validator.description?.identity || ''}
+                      customSrc={getValidatorLogo(row.validator)}
+                      size={40}
+                    />
+                    <div>
+                      <Link to={to('/validators/' + row.operatorAddress)} className="val-uptime-name" style={{ color: 'var(--ac)', textDecoration: 'none' }}>
+                        {row.moniker}
+                      </Link>
+                      <div className="val-uptime-pct">
+                        {row.uptimePct === null ? 'Uptime unavailable' : `${row.uptimePct}% Uptime`}
                       </div>
                     </div>
-                    <div className="val-uptime-bars" aria-label={`Recent uptime for ${row.moniker}`}>
-                      {row.bars.map(bar => (
-                        <span
-                          key={bar.height}
-                          className={`val-bar-pill is-${bar.state}`}
-                          title={`Block ${bar.height}: ${bar.state}`}
-                        />
-                      ))}
-                    </div>
                   </div>
-                ))}
-              </div>
-            )}
-            {totalUptimePages > 1 && (
-              <div className="val-uptime-pager">
-                <button
-                  type="button"
-                  className="val-page-btn"
-                  onClick={() => setUptimePage(page => Math.max(1, page - 1))}
-                  disabled={safeUptimePage <= 1}
-                >
-                  ← Prev
-                </button>
-                <span className="val-page-info">
-                  Page <strong>{safeUptimePage}</strong> of <strong>{totalUptimePages}</strong>
-                </span>
-                <button
-                  type="button"
-                  className="val-page-btn"
-                  onClick={() => setUptimePage(page => Math.min(totalUptimePages, page + 1))}
-                  disabled={safeUptimePage >= totalUptimePages}
-                >
-                  Next →
-                </button>
-              </div>
-            )}
-            {!uptimeLoading && !uptimeError && uptimeRows.length > 0 && !filteredUptime.length && (
-              <p className="muted">No validators match “{validatorQuery}”.</p>
-            )}
-          </section>
-        ) : filteredValidators.length > 0 ? (
-          <>
-            <Table
-              head={['#', 'Validator', vpHeader, 'Share', '', 'Commission', 'Status']}
-              rows={pagedValidators.map(x => {
-                const pct = Number((BigInt(x.tokens) * 10000n) / total) / 100;
-                const barPct = maxTokens > 0n ? Number((BigInt(x.tokens) * 10000n) / maxTokens) / 100 : 0;
-                const moniker = x.description?.moniker || 'Unnamed Validator';
-                const identity = x.description?.identity || '';
+                  <div className="val-uptime-bars" aria-label={`Recent uptime for ${row.moniker}`}>
+                    {row.bars.map(bar => (
+                      <span
+                        key={bar.height}
+                        className={`val-bar-pill is-${bar.state}`}
+                        title={`Block ${bar.height}: ${bar.state}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {totalUptimePages > 1 && (
+            <div className="val-uptime-pager">
+              <button
+                type="button"
+                className="val-page-btn"
+                onClick={() => setUptimePage(page => Math.max(1, page - 1))}
+                disabled={safeUptimePage <= 1}
+              >
+                ← Prev
+              </button>
+              <span className="val-page-info">
+                Page <strong>{safeUptimePage}</strong> of <strong>{totalUptimePages}</strong>
+              </span>
+              <button
+                type="button"
+                className="val-page-btn"
+                onClick={() => setUptimePage(page => Math.min(totalUptimePages, page + 1))}
+                disabled={safeUptimePage >= totalUptimePages}
+              >
+                Next →
+              </button>
+            </div>
+          )}
+          {!uptimeLoading && !uptimeError && uptimeRows.length > 0 && !filteredUptime.length && (
+            <p className="muted">No validators match “{validatorQuery}”.</p>
+          )}
+        </section>
+      </>);
+    }}</Load>
+  );
+}
 
-                return [
-                  <span className="val-rank">#{rankByAddress.get(x.operator_address)}</span>,
-                  <div className="val-cell">
-                    <ValidatorAvatar
-                      moniker={moniker}
-                      identity={identity}
-                      customSrc={getValidatorLogo(x)}
-                      size={36}
-                    />
-                    <div className="val-meta">
-                      <span className="val-name">{moniker}</span>
-                      <code className="val-addr">{short(x.operator_address, 12)}</code>
-                    </div>
-                  </div>,
-                  <span title={`${fmt(x.tokens)} ${C.display}`}>{fmtCompact(x.tokens)}</span>,
-                  <span className="val-share">{pct.toFixed(2)}%</span>,
-                  <div className="bar"><i style={{ width: barPct + '%' }} /></div>,
-                  <span className="val-comm">{(Number(x.commission.commission_rates.rate) * 100).toFixed(1)}%</span>,
-                  x.jailed
-                    ? <span className="pill bad">Jailed</span>
-                    : <span className="pill ok">Active</span>,
-                ];
-              })}
-            />
-            {totalValPages > 1 && (
-              <div className="val-uptime-pager">
-                <button
-                  type="button"
-                  className="val-page-btn"
-                  onClick={() => setValPage(page => Math.max(1, page - 1))}
-                  disabled={safeValPage <= 1}
-                >
-                  ← Prev
-                </button>
-                <span className="val-page-info">
-                  Page <strong>{safeValPage}</strong> of <strong>{totalValPages}</strong> ({filteredValidators.length} validators)
-                </span>
-                <button
-                  type="button"
-                  className="val-page-btn"
-                  onClick={() => setValPage(page => Math.min(totalValPages, page + 1))}
-                  disabled={safeValPage >= totalValPages}
-                >
-                  Next →
-                </button>
+export function ValidatorDetail() {
+  const { chain, valoper } = useParams();
+  const [delPage, setDelPage] = useState(1);
+
+  useEffect(() => {
+    setDelPage(1);
+  }, [valoper, chain]);
+
+  const s = useApi(async () => {
+    need(valoper, /^[a-z0-9]{20,100}$/);
+    const [valRes, bondedRes, slashParamsRes, delRes] = await Promise.all([
+      api(`/cosmos/staking/v1beta1/validators/${valoper}`),
+      api(BONDED).catch(() => ({ validators: [] })),
+      api('/cosmos/slashing/v1beta1/params').catch(() => ({ params: {} })),
+      api(`/cosmos/staking/v1beta1/validators/${valoper}/delegations?pagination.limit=100`).catch(() => ({ delegation_responses: [] })),
+    ]);
+
+    const val = valRes?.validator;
+    if (!val) throw new Error('Validator not found');
+
+    const bonded = (bondedRes?.validators || []).sort((a, b) => (BigInt(b.tokens) > BigInt(a.tokens) ? 1 : -1));
+    const rankIdx = bonded.findIndex(x => x.operator_address === valoper);
+    const totalBonded = bonded.reduce((t, x) => t + BigInt(x.tokens), 0n) || 1n;
+
+    const consHex = await consensusAddressFromValidator(val).catch(() => '');
+    const valcons = consHex ? hexToBech32(consHex, `${C.prefix}valcons`) : '';
+    const signRes = valcons ? await api(`/cosmos/slashing/v1beta1/signing_infos/${valcons}`).catch(() => null) : null;
+
+    const selfAddr = valoperToAccount(valoper, C.prefix);
+    const delegations = (delRes?.delegation_responses || []).sort((a, b) =>
+      BigInt(b.balance?.amount || 0) > BigInt(a.balance?.amount || 0) ? 1 : -1,
+    );
+    const selfDel = delegations.find(d => d.delegation?.delegator_address === selfAddr)?.balance?.amount || '0';
+
+    return {
+      val,
+      rank: rankIdx >= 0 ? rankIdx + 1 : null,
+      totalBonded,
+      windowBlocks: Number(slashParamsRes?.params?.signed_blocks_window || 100),
+      missedBlocks: Number(signRes?.val_signing_info?.missed_blocks_counter || 0),
+      selfAddr,
+      selfDel,
+      delegations,
+    };
+  }, [chain, valoper]);
+
+  return (
+    <Load s={s}>{({ val, rank, totalBonded, windowBlocks, missedBlocks, selfAddr, selfDel, delegations }) => {
+      const moniker = val.description?.moniker || 'Unnamed Validator';
+      const isActive = val.status === 'BOND_STATUS_BONDED' && !val.jailed;
+      const powerPct = isActive ? (Number((BigInt(val.tokens) * 10000n) / totalBonded) / 100).toFixed(2) : '0.00';
+      const commRate = (Number(val.commission?.commission_rates?.rate || 0) * 100).toFixed(2);
+      const maxRate = (Number(val.commission?.commission_rates?.max_rate || 0) * 100).toFixed(2);
+      const maxChange = (Number(val.commission?.commission_rates?.max_change_rate || 0) * 100).toFixed(2);
+      const signingPct = windowBlocks > 0
+        ? Math.max(0, Math.min(100, ((windowBlocks - missedBlocks) / windowBlocks) * 100)).toFixed(2)
+        : '100.00';
+      const website = val.description?.website || '';
+      const safeWebsite = website && !/^https?:\/\//i.test(website) ? `https://${website}` : website;
+
+      const delPageSize = 20;
+      const totalDelPages = Math.max(1, Math.ceil(delegations.length / delPageSize));
+      const safeDelPage = Math.min(delPage, totalDelPages);
+      const pagedDels = delegations.slice((safeDelPage - 1) * delPageSize, safeDelPage * delPageSize);
+
+      return (<>
+        <div className="crumbs" style={{ marginBottom: 14 }}>
+          <Link to={to('/validators')}>Validators</Link> / <span>{moniker}</span>
+        </div>
+
+        <div className="card" style={{ padding: 22, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 18 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+              <ValidatorAvatar moniker={moniker} identity={val.description?.identity || ''} customSrc={getValidatorLogo(val)} size={48} />
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <h2 style={{ margin: 0 }}>{moniker}</h2>
+                  {val.jailed ? <Pill ok={false} label="Jailed" /> : isActive ? <Pill ok label="Active" /> : <span className="pill">Inactive</span>}
+                </div>
+                {val.description?.details && <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>{val.description.details}</p>}
               </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Link to={to('/staking')} className="btn" style={{ textDecoration: 'none' }}>Delegate</Link>
+              <Link to={to(`/calculator?val=${encodeURIComponent(valoper)}`)} className="stake-btn ghost" style={{ textDecoration: 'none' }}>Calculator</Link>
+            </div>
+          </div>
+
+          <div className="kv">
+            <div>Validator Address</div>
+            <div className="mono">{valoper} <Copy text={valoper} /></div>
+            <div>Address</div>
+            <div className="mono">
+              {selfAddr ? <><Link to={to('/account/' + selfAddr)}>{selfAddr}</Link> <Copy text={selfAddr} /></> : '—'}
+            </div>
+            <div>Rank</div>
+            <div className="mono">{rank ? `#${rank}` : '—'}</div>
+            <div>Website</div>
+            <div>
+              {safeWebsite ? <a href={safeWebsite} target="_blank" rel="noopener noreferrer">{website}</a> : '—'}
+            </div>
+            <div>Commission</div>
+            <div className="mono">{commRate}% (Max {maxRate}% · Max change {maxChange}%/day)</div>
+            <div>Total Delegations</div>
+            <div className="mono">{fmt(val.tokens)} {C.display} ({powerPct}% voting power)</div>
+            {val.description?.security_contact && (
+              <>
+                <div>Security Contact</div>
+                <div className="mono">{val.description.security_contact}</div>
+              </>
             )}
-          </>
-        ) : <p className="muted">No validators match “{validatorQuery}”.</p>}
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 20, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h3 style={{ margin: 0 }}>Signing activity</h3>
+            <Link to={to('/uptime')} style={{ fontSize: 13 }}>View live block signatures →</Link>
+          </div>
+          <div className="cards gov-stats">
+            <Card k="Signing Performance" v={`${signingPct}%`} hint={`${windowBlocks} observed signing window`} />
+            <Card k="Missed Blocks" v={missedBlocks} hint={`Configured window: ${windowBlocks} blocks`} />
+            <Card k="Status" v={val.jailed ? 'Jailed' : 'Not jailed'} hint="Rolling window; resets can occur after jailing" />
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 20 }}>
+          <h3 style={{ margin: '0 0 6px' }}>Delegators ({delegations.length})</h3>
+          <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+            Self-delegation: <strong>{fmt(selfDel)} {C.display}</strong>
+          </p>
+          <Table
+            head={['Delegator', `Delegated amount (${C.display})`]}
+            rows={pagedDels.map(d => [
+              <span key="da" className="mono">
+                <Link to={to('/account/' + d.delegation.delegator_address)}>{d.delegation.delegator_address}</Link>
+              </span>,
+              <span key="am" className="mono">{fmt(d.balance?.amount || 0)} {C.display}</span>,
+            ])}
+            empty="No delegators found."
+          />
+          {totalDelPages > 1 && (
+            <div className="val-uptime-pager">
+              <button type="button" className="val-page-btn" onClick={() => setDelPage(p => Math.max(1, p - 1))} disabled={safeDelPage <= 1}>← Prev</button>
+              <span className="val-page-info">Page <strong>{safeDelPage}</strong> of <strong>{totalDelPages}</strong></span>
+              <button type="button" className="val-page-btn" onClick={() => setDelPage(p => Math.min(totalDelPages, p + 1))} disabled={safeDelPage >= totalDelPages}>Next →</button>
+            </div>
+          )}
+        </div>
       </>);
     }}</Load>
   );
@@ -742,9 +1063,30 @@ export function Validators() {
 
 export function Account() {
   const { chain, addr } = useParams();
+  const [txFilter, setTxFilter] = useState('all');
+  const [delPage, setDelPage] = useState(1);
+
+  useEffect(() => {
+    setTxFilter('all');
+    setDelPage(1);
+  }, [addr, chain]);
+
   const s = useApi(async () => {
     need(addr, /^[a-z0-9]{20,100}$/);
-    const [b, d] = await Promise.all([api('/cosmos/bank/v1beta1/balances/' + addr), api('/cosmos/staking/v1beta1/delegations/' + addr).catch(() => ({ delegation_responses: [] }))]);
+    const [b, d, rew, unb, valsRes, infRes, poolRes, supRes, distRes, txSendRes, txRecvRes] = await Promise.all([
+      api('/cosmos/bank/v1beta1/balances/' + addr),
+      api('/cosmos/staking/v1beta1/delegations/' + addr).catch(() => ({ delegation_responses: [] })),
+      api(`/cosmos/distribution/v1beta1/delegators/${addr}/rewards`).catch(() => ({ total: [] })),
+      api(`/cosmos/staking/v1beta1/delegators/${addr}/unbonding_delegations`).catch(() => ({ unbonding_responses: [] })),
+      api(BONDED).catch(() => ({ validators: [] })),
+      api('/cosmos/mint/v1beta1/inflation').catch(() => null),
+      api('/cosmos/staking/v1beta1/pool').catch(() => null),
+      api(`/cosmos/bank/v1beta1/supply/by_denom?denom=${encodeURIComponent(C.denom)}`).catch(() => null),
+      api('/cosmos/distribution/v1beta1/params').catch(() => null),
+      api(`/cosmos/tx/v1beta1/txs?events=${encodeURIComponent(`message.sender='${addr}'`)}&order_by=ORDER_BY_DESC&pagination.limit=20`).catch(() => ({ tx_responses: [] })),
+      api(`/cosmos/tx/v1beta1/txs?events=${encodeURIComponent(`transfer.recipient='${addr}'`)}&order_by=ORDER_BY_DESC&pagination.limit=20`).catch(() => ({ tx_responses: [] })),
+    ]);
+
     const balances = b.balances || [];
     const traces = balances.some(x => x.denom.startsWith('ibc/'))
       ? (await api('/ibc/apps/transfer/v1/denom_traces?pagination.limit=1000')).denom_traces || []
@@ -752,28 +1094,287 @@ export function Account() {
     const traceDenoms = new Map(await Promise.all(traces.map(async t => [
       await ibcDenom(`${t.path}/${t.base_denom}`), t.base_denom,
     ])));
+
+    const valMap = new Map((valsRes?.validators || []).map(v => [v.operator_address, v]));
+    const delegations = (d.delegation_responses || []).sort((a, b) =>
+      BigInt(b.balance?.amount || 0) > BigInt(a.balance?.amount || 0) ? 1 : -1,
+    );
+
+    const availableRaw = BigInt(balances.find(x => x.denom === C.denom)?.amount || 0);
+    const delegatedRaw = delegations.reduce((t, x) => t + BigInt(x.balance?.amount || 0), 0n);
+    const rewardEntry = (rew?.total || []).find(x => x.denom === C.denom);
+    const rewardRaw = rewardEntry ? BigInt(String(rewardEntry.amount).split('.')[0] || 0) : 0n;
+    const unbondingRaw = (unb?.unbonding_responses || []).reduce(
+      (t, u) => t + (u.entries || []).reduce((s2, e) => s2 + BigInt(e.balance || 0), 0n),
+      0n,
+    );
+
+    const inflation = Number(infRes?.inflation || 0);
+    const bondedTokens = Number(poolRes?.pool?.bonded_tokens || 0);
+    const totalSupply = Number(supRes?.amount?.amount || 0);
+    const commTax = Number(distRes?.params?.community_tax || 0);
+    const networkApr = inflation > 0 && bondedTokens > 0 && totalSupply > 0
+      ? inflation * (1 - commTax) * (totalSupply / bondedTokens)
+      : 0;
+
+    let weightedAprSum = 0;
+    const dec = 10 ** (C.decimals ?? 6);
+    for (const del of delegations) {
+      const amt = Number(del.balance?.amount || 0) / dec;
+      const v = valMap.get(del.delegation.validator_address);
+      const comm = Number(v?.commission?.commission_rates?.rate || 0);
+      weightedAprSum += amt * networkApr * (1 - comm);
+    }
+    const delegatedNum = Number(delegatedRaw) / dec;
+    const effectiveApr = delegatedNum > 0 ? weightedAprSum / delegatedNum : networkApr;
+
+    const txSeen = new Map();
+    for (const tx of [...(txSendRes?.tx_responses || []), ...(txRecvRes?.tx_responses || [])]) {
+      if (tx?.txhash && !txSeen.has(tx.txhash)) txSeen.set(tx.txhash, tx);
+    }
+    const txs = [...txSeen.values()].sort((a, b) => Number(b.height || 0) - Number(a.height || 0));
+
     return {
       b: balances.map(x => {
         const baseDenom = traceDenoms.get(x.denom);
         const asset = C.assets?.find(a => a.denom === baseDenom || a.denom === x.denom);
         return { ...x, display: asset?.display || baseDenom || x.denom };
       }),
-      d: d.delegation_responses,
+      d: delegations,
+      valMap,
+      availableRaw,
+      delegatedRaw,
+      rewardRaw,
+      unbondingRaw,
+      totalRaw: availableRaw + delegatedRaw + rewardRaw + unbondingRaw,
+      effectiveApr,
+      estYear: weightedAprSum,
+      txs,
     };
   }, [chain, addr]);
+
   return (
-    <Load s={s}>{({ b, d }) => {
-      const delHeader = <>Amount (<LogoOrText logo={C.logo} label={C.display} size={15} />)</>;
+    <Load s={s}>{({ b, d, valMap, availableRaw, delegatedRaw, rewardRaw, unbondingRaw, totalRaw, effectiveApr, estYear, txs }) => {
+      const dec = 10 ** (C.decimals ?? 6);
+      const delPageSize = 10;
+      const totalDelPages = Math.max(1, Math.ceil(d.length / delPageSize));
+      const safeDelPage = Math.min(delPage, totalDelPages);
+      const pagedDels = d.slice((safeDelPage - 1) * delPageSize, safeDelPage * delPageSize);
+
+      const filteredTxs = txs.filter(tx => {
+        if (txFilter === 'all') return true;
+        const evs = tx.events || [];
+        const isRecv = evs.some(e => e.type === 'transfer' && (e.attributes || []).some(a => a.key === 'recipient' && a.value === addr));
+        const isSend = evs.some(e => e.type === 'message' && (e.attributes || []).some(a => a.key === 'sender' && a.value === addr));
+        return txFilter === 'send' ? isSend : isRecv;
+      });
+
+      const delegatedNum = (Number(delegatedRaw) / dec).toFixed(2);
+
       return (<>
-        <h2>Account</h2>
-        <p className="mono">{addr} <Copy text={addr} /></p>
-        <h2>Balances</h2>
-        <Table head={['Denom', 'Amount']} rows={b.map(x => [
-          x.denom === C.denom ? <><LogoOrText logo={C.logo} label="" size={18} /> {C.display}</> : (x.display || short(x.denom, 14)),
-          fmt(x.amount),
-        ])} />
-        <h2>Delegations</h2>
-        <Table head={['Validator', delHeader]} rows={d.map(x => [short(x.delegation.validator_address, 14), fmt(x.balance.amount)])} />
+        <div className="crumbs" style={{ marginBottom: 10 }}>
+          <Link to={to('/')}>{C.name}</Link> / <span>Accounts</span> / <span>{short(addr, 12)}</span>
+        </div>
+
+        <div className="card" style={{ padding: 20, marginBottom: 16 }}>
+          <h2 style={{ margin: '0 0 6px' }}>{C.name} Account</h2>
+          <p className="mono" style={{ margin: 0, wordBreak: 'break-all' }}>{addr} <Copy text={addr} /></p>
+        </div>
+
+        <div className="cards" style={{ marginBottom: 16 }}>
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 12px' }}>Holdings</h3>
+            <div className="kv">
+              <div>Available</div><div className="mono">{fmt(availableRaw)} {C.display}</div>
+              <div>Delegated</div><div className="mono">{fmt(delegatedRaw)} {C.display}</div>
+              <div>Reward</div><div className="mono">{fmt(rewardRaw)} {C.display}</div>
+              <div>Unbonding</div><div className="mono">{fmt(unbondingRaw)} {C.display}</div>
+              <div><strong>Total {C.display}</strong></div><div className="mono"><strong>{fmt(totalRaw)} {C.display}</strong></div>
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 12px' }}>Estimated Reward Rate</h3>
+            <div className="kv">
+              <div>Per Day</div><div className="mono">{(estYear / 365).toFixed(6)} {C.display}</div>
+              <div>Per Month</div><div className="mono">{(estYear / 12).toFixed(6)} {C.display}</div>
+              <div>Per Year</div><div className="mono">{estYear.toFixed(6)} {C.display}</div>
+              <div>APR</div><div className="mono">{(effectiveApr * 100).toFixed(2)}%</div>
+            </div>
+            <div style={{ marginTop: 14 }}>
+              <Link to={to(`/calculator?amount=${delegatedNum}`)} style={{ fontSize: 13 }}>View in Calculator →</Link>
+            </div>
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 20, marginBottom: 16 }}>
+          <h3 style={{ margin: '0 0 12px' }}>Assets ({b.length})</h3>
+          <Table
+            head={['Asset', 'Amount']}
+            rows={b.map(x => [
+              x.denom === C.denom ? <><LogoOrText logo={C.logo} label="" size={18} /> {C.display}</> : (x.display || short(x.denom, 14)),
+              <span className="mono">{fmt(x.amount)}</span>,
+            ])}
+            empty="No assets found."
+          />
+        </div>
+
+        <div className="card" style={{ padding: 20, marginBottom: 16 }}>
+          <h3 style={{ margin: '0 0 12px' }}>Delegations ({d.length})</h3>
+          <Table
+            head={['Validator', `Staked (${C.display})`, '% of Holdings Allocated']}
+            rows={pagedDels.map(x => {
+              const v = valMap.get(x.delegation.validator_address);
+              const moniker = v?.description?.moniker || short(x.delegation.validator_address, 14);
+              const alloc = totalRaw > 0n ? (Number((BigInt(x.balance.amount) * 10000n) / totalRaw) / 100).toFixed(2) : '0.00';
+              return [
+                <Link key="v" to={to('/validators/' + x.delegation.validator_address)} style={{ color: 'var(--ac)', fontWeight: 600 }}>{moniker}</Link>,
+                <span key="a" className="mono">{fmt(x.balance.amount)} {C.display}</span>,
+                <span key="p" className="mono">{alloc}%</span>,
+              ];
+            })}
+            empty="No active delegations."
+          />
+          {totalDelPages > 1 && (
+            <div className="val-uptime-pager">
+              <button type="button" className="val-page-btn" onClick={() => setDelPage(p => Math.max(1, p - 1))} disabled={safeDelPage <= 1}>← Prev</button>
+              <span className="val-page-info">Page <strong>{safeDelPage}</strong> of <strong>{totalDelPages}</strong></span>
+              <button type="button" className="val-page-btn" onClick={() => setDelPage(p => Math.min(totalDelPages, p + 1))} disabled={safeDelPage >= totalDelPages}>Next →</button>
+            </div>
+          )}
+        </div>
+
+        <div className="card" style={{ padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+            <h3 style={{ margin: 0 }}>Latest Transactions</h3>
+            <div className="tabs" style={{ margin: 0 }}>
+              <button type="button" className={txFilter === 'all' ? 'on' : ''} onClick={() => setTxFilter('all')}>All</button>
+              <button type="button" className={txFilter === 'send' ? 'on' : ''} onClick={() => setTxFilter('send')}>Send</button>
+              <button type="button" className={txFilter === 'receive' ? 'on' : ''} onClick={() => setTxFilter('receive')}>Receive</button>
+            </div>
+          </div>
+          <Table
+            head={['Status', 'Hash', 'Type', 'Height', 'When']}
+            rows={filteredTxs.map(tx => [
+              <Pill key="st" ok={tx.code === 0} label={tx.code === 0 ? 'Success' : 'Failed'} />,
+              <span key="h" className="mono"><Link to={to('/tx/' + tx.txhash)}>{short(tx.txhash, 10)}</Link> <Copy text={tx.txhash} /></span>,
+              <span key="tp" className="tag">{types(tx)[0] || 'Tx'}</span>,
+              <Link key="ht" to={to('/block/' + tx.height)} className="mono">{tx.height}</Link>,
+              <span key="w" className="muted">{ago(tx.timestamp)}</span>,
+            ])}
+            empty="No recent transactions found."
+          />
+        </div>
+      </>);
+    }}</Load>
+  );
+}
+
+export function StakingCalculator() {
+  const { chain } = useParams();
+  const [searchParams] = useSearchParams();
+  const [amount, setAmount] = useState(() => searchParams.get('amount') || '1000');
+  const [selectedVal, setSelectedVal] = useState(() => searchParams.get('val') || '');
+  const [compound, setCompound] = useState('none');
+
+  const s = useApi(async () => {
+    const [valsRes, infRes, poolRes, supRes, distRes] = await Promise.all([
+      api(BONDED).catch(() => ({ validators: [] })),
+      api('/cosmos/mint/v1beta1/inflation').catch(() => null),
+      api('/cosmos/staking/v1beta1/pool').catch(() => null),
+      api(`/cosmos/bank/v1beta1/supply/by_denom?denom=${encodeURIComponent(C.denom)}`).catch(() => null),
+      api('/cosmos/distribution/v1beta1/params').catch(() => null),
+    ]);
+    const validators = (valsRes?.validators || []).sort((a, b) => (BigInt(b.tokens) > BigInt(a.tokens) ? 1 : -1));
+    const inflation = Number(infRes?.inflation || 0);
+    const bondedTokens = Number(poolRes?.pool?.bonded_tokens || 0);
+    const totalSupply = Number(supRes?.amount?.amount || 0);
+    const commTax = Number(distRes?.params?.community_tax || 0);
+    const networkApr = inflation > 0 && bondedTokens > 0 && totalSupply > 0
+      ? inflation * (1 - commTax) * (totalSupply / bondedTokens)
+      : 0;
+    return { validators, networkApr, inflation };
+  }, [chain]);
+
+  return (
+    <Load s={s}>{({ validators, networkApr, inflation }) => {
+      const activeVal = validators.find(v => v.operator_address === selectedVal) || validators[0] || null;
+      const commission = activeVal ? Number(activeVal.commission?.commission_rates?.rate || 0) : 0.05;
+      const effectiveApr = networkApr * (1 - commission);
+      const stakeNum = Math.max(0, Number(amount) || 0);
+
+      let yearlyYield = effectiveApr;
+      if (compound === 'daily') yearlyYield = Math.pow(1 + effectiveApr / 365, 365) - 1;
+      else if (compound === 'weekly') yearlyYield = Math.pow(1 + effectiveApr / 52, 52) - 1;
+      else if (compound === 'monthly') yearlyYield = Math.pow(1 + effectiveApr / 12, 12) - 1;
+
+      const estYear = stakeNum * yearlyYield;
+      const estMonth = estYear / 12;
+      const estDay = estYear / 365;
+
+      return (<>
+        <div className="gov-head" style={{ alignItems: 'center', marginBottom: 14 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Staking Rewards Calculator — {C.name}</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>
+              Estimate daily, monthly, and yearly {C.display} staking rewards after validator commission.
+            </p>
+          </div>
+          <Link to={to('/validators')} className="stake-btn ghost" style={{ textDecoration: 'none' }}>← Validators</Link>
+        </div>
+
+        <div className="cards gov-stats" style={{ marginBottom: 16 }}>
+          <Card k="Network Inflation" v={`${(inflation * 100).toFixed(2)}%`} hint="Annual token inflation" />
+          <Card k="Network APR" v={`${(networkApr * 100).toFixed(2)}%`} hint="Before validator commission" />
+          <Card k="Effective APR" v={`${(effectiveApr * 100).toFixed(2)}%`} hint={`After ${(commission * 100).toFixed(2)}% commission`} />
+        </div>
+
+        <div className="card" style={{ padding: 22, marginBottom: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span className="muted" style={{ fontSize: 13 }}>Stake Amount ({C.display})</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className="gov-search"
+                value={amount}
+                onChange={e => setAmount(e.target.value)}
+              />
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span className="muted" style={{ fontSize: 13 }}>Validator (Commission)</span>
+              <select
+                className="gov-select"
+                value={activeVal?.operator_address || ''}
+                onChange={e => setSelectedVal(e.target.value)}
+              >
+                {validators.map(v => (
+                  <option key={v.operator_address} value={v.operator_address}>
+                    {v.description?.moniker || short(v.operator_address, 10)} ({(Number(v.commission?.commission_rates?.rate || 0) * 100).toFixed(1)}%)
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span className="muted" style={{ fontSize: 13 }}>Compounding</span>
+              <select className="gov-select" value={compound} onChange={e => setCompound(e.target.value)}>
+                <option value="none">No compounding (APR)</option>
+                <option value="daily">Daily auto-compound (APY)</option>
+                <option value="weekly">Weekly auto-compound</option>
+                <option value="monthly">Monthly auto-compound</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div className="cards gov-stats">
+          <Card k="Estimated Daily" v={`${estDay.toFixed(4)} ${C.display}`} hint="24h reward estimate" />
+          <Card k="Estimated Monthly" v={`${estMonth.toFixed(4)} ${C.display}`} hint="30-day reward estimate" />
+          <Card k="Estimated Yearly" v={`${estYear.toFixed(4)} ${C.display}`} hint={`Effective APY ${(yearlyYield * 100).toFixed(2)}%`} />
+        </div>
       </>);
     }}</Load>
   );
@@ -1593,7 +2194,7 @@ export function Contributors() {
         <div>
           <h2 className="anode-section-title">Ecosystem Contributors</h2>
           <p className="anode-section-sub">
-            Validators and builders contributing code, RPC/LCD endpoints, or networks to Scan Explorer
+            All contributors follow the unified card standard (only your Scan collaboration, no raw links or custom highlights — everyone is equal).
           </p>
         </div>
         <a
@@ -1611,29 +2212,39 @@ export function Contributors() {
         <div className="anode-contrib-grid">
           {contributors.map((item, index) => {
             const github = safeHttpsUrl(item.github);
+            const ghMatch = github ? /github\.com\/([^/?#]+)/i.exec(github) : null;
+            const avatarSrc = ghMatch ? `https://github.com/${ghMatch[1]}.png?size=96` : '/images/Git.png';
+            const cleanContrib = String(item.contribution || '')
+              .replace(/https?:\/\/[^\s;]+/gi, '')
+              .replace(/\s*[;:]\s*(?=[;:]|$)/g, '')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
             return (
               <div key={`${item.name}-${index}`} className="anode-contrib-card">
                 <div className="anode-contrib-top">
                   <img
-                    src="/images/Git.png"
-                    alt="GitHub"
-                    width={42}
-                    height={42}
+                    src={avatarSrc}
+                    alt={item.name}
+                    width={48}
+                    height={48}
                     className="anode-clean-logo"
+                    onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/images/Git.png'; }}
                   />
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div className="anode-contrib-name">{item.name}</div>
                     <div className="anode-contrib-role">{item.role}</div>
                   </div>
                 </div>
 
-                <p className="anode-contrib-desc">{item.contribution}</p>
+                <p className="anode-contrib-desc">{cleanContrib || 'Scan Explorer Contributor'}</p>
 
-                {github && (
-                  <div className="anode-contrib-links">
+                <div className="anode-contrib-links">
+                  {github ? (
                     <a href={github} target="_blank" rel="noreferrer">GitHub Profile ↗</a>
-                  </div>
-                )}
+                  ) : (
+                    <span className="muted" style={{ fontSize: 12 }}>Verified Contributor</span>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -2021,6 +2632,7 @@ export function Contracts() {
   const { chain } = useParams();
   const [tab, setTab] = useState('contracts');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
   const [queryModal, setQueryModal] = useState(null);
   const [queryJson, setQueryJson] = useState('{"pool":{}}');
   const [queryResult, setQueryResult] = useState(null);
@@ -2097,6 +2709,20 @@ export function Contracts() {
         c.creator.toLowerCase().includes(needle) ||
         c.codeId.includes(needle),
       );
+      const filteredCodes = codes.filter(code =>
+        !needle ||
+        String(code.code_id || '').includes(needle) ||
+        (code.creator || '').toLowerCase().includes(needle) ||
+        (code.data_hash || '').toLowerCase().includes(needle),
+      );
+
+      const pageSize = 20;
+      const totalItems = tab === 'contracts' ? filteredContracts.length : filteredCodes.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const startIdx = (safePage - 1) * pageSize;
+      const pagedContracts = filteredContracts.slice(startIdx, startIdx + pageSize);
+      const pagedCodes = filteredCodes.slice(startIdx, startIdx + pageSize);
 
       return (<>
         <div className="gov-head">
@@ -2113,22 +2739,22 @@ export function Contracts() {
         </div>
 
         <div className="tabs">
-          <button className={tab === 'contracts' ? 'on' : ''} onClick={() => setTab('contracts')}>Contracts ({contracts.length})</button>
-          <button className={tab === 'codes' ? 'on' : ''} onClick={() => setTab('codes')}>Code IDs ({codes.length})</button>
+          <button className={tab === 'contracts' ? 'on' : ''} onClick={() => { setTab('contracts'); setPage(1); }}>Contracts ({contracts.length})</button>
+          <button className={tab === 'codes' ? 'on' : ''} onClick={() => { setTab('codes'); setPage(1); }}>Code IDs ({codes.length})</button>
         </div>
 
         <input
           className="gov-search"
           style={{ marginBottom: 14, width: '100%' }}
           value={q}
-          onChange={e => setQ(e.target.value)}
+          onChange={e => { setQ(e.target.value); setPage(1); }}
           placeholder="Search label, contract address, creator, or code ID..."
         />
 
         {tab === 'contracts' ? (
           <Table
             head={['Contract', 'Creator', 'Code', 'Init Block', 'Query']}
-            rows={filteredContracts.map(c => [
+            rows={pagedContracts.map(c => [
               <div key="l">
                 <Link to={to('/contracts/' + c.address)} style={{ color: 'var(--ac)', fontWeight: 700 }}>{c.label}</Link>
                 <div className="val-addr mono">{short(c.address, 12)} <Copy text={c.address} /></div>
@@ -2149,12 +2775,41 @@ export function Contracts() {
         ) : (
           <Table
             head={['Code ID', 'Creator', 'Checksum']}
-            rows={codes.map(code => [
+            rows={pagedCodes.map(code => [
               <span key="id" className="card-badge">#{code.code_id}</span>,
               <Link key="cr" className="mono" to={to('/account/' + code.creator)}>{short(code.creator, 10)}</Link>,
               <span key="ch" className="mono muted">{short(code.data_hash, 14)} <Copy text={code.data_hash} /></span>,
             ])}
           />
+        )}
+
+        {totalItems > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, gap: 10, flexWrap: 'wrap' }}>
+            <span className="muted" style={{ fontSize: 13 }}>
+              Showing {startIdx + 1}–{Math.min(startIdx + pageSize, totalItems)} of {totalItems}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                className="stake-btn ghost"
+                style={{ padding: '5px 12px', fontSize: 12 }}
+                disabled={safePage <= 1}
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+              >
+                ← Prev
+              </button>
+              <span className="mono" style={{ fontSize: 12, padding: '0 6px' }}>
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                className="stake-btn ghost"
+                style={{ padding: '5px 12px', fontSize: 12 }}
+                disabled={safePage >= totalPages}
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+              >
+                Next →
+              </button>
+            </div>
+          </div>
         )}
 
         {queryModal && (

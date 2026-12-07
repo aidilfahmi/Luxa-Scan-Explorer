@@ -15,36 +15,36 @@
     "name": "AnnaSot83",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/AnnaSot83",
-    "contribution": "Add support for 5 Cosmos ecosystem networks"
+    "contribution": "Added support for 5 Cosmos ecosystem networks"
   },
   {
     "name": "Vicky_Pulsican",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/VickyPulsican",
-    "contribution": "GenesisL1 network; LUXA validator and public RPC/REST provider"
+    "contribution": "GenesisL1 network integration, LUXA validator & public RPC/REST"
   },
   {
     "name": "AlxVoy ⚡ ANODE.TEAM",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/Voynitskiy",
-    "contribution": "LUXA-1 public RPC: https://luxa.rpc.m.anode.team; REST: https://luxa.api.m.anode.team"
+    "contribution": "LUXA-1 validator & public RPC/REST infrastructure"
   },
   {
     "name": "OneNov",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/OneNov0209",
-    "contribution": "LUXA-1 public RPC: https://luxa-rpc.onenov.xyz; REST: https://luxa-api.onenov.xyz"
+    "contribution": "LUXA-1 validator & public RPC/REST infrastructure"
   },
   {
     "name": "NodeSafe",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/cryptogemfunds",
-    "contribution": "LUXA-1 public RPC: https://rpc.nodesafe-app.xyz/luxa; REST: https://api.nodesafe-app.xyz/luxa"
+    "contribution": "LUXA-1 validator & public RPC/REST infrastructure"
   },
   {
     "name": "CodeBlockLabs",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/pramonoutomo",
-    "contribution": "LUXA-1 public RPC: https://luxa-rpc.codeblocklabs.com; REST: https://luxa-api.codeblocklabs.com"
+    "contribution": "LUXA-1 validator & public RPC/REST infrastructure"
   }
 ]

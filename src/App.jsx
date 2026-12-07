@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { HashRouter, Routes, Route, NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { C, chains, selectChain } from './lib.js';
 import {
-  Networks, Home, Block, Tx, Validators, Staking, Governance, Account, Ibc, ChainInfo, Contributors,
+  Networks, Home, Block, Tx, Validators, ValidatorDetail, Uptime, Staking, StakingCalculator,
+  Governance, Account, Ibc, ChainInfo, Contributors,
   BlocksList, TransactionsList, Assets, Parameters, Contracts, ContractDetail,
 } from './pages.jsx';
 import {
   Home as HomeIcon, BarChart3, Globe, Network, Info, Coins, Landmark, Users,
   ChevronDown, Search, Layers, Box, ArrowLeftRight, SlidersHorizontal, FileCode2,
+  Activity, Calculator,
 } from 'lucide-react';
 import { KeplrButton } from './keplr.jsx';
 import Social from './Social.jsx';
@@ -131,7 +133,7 @@ function Shell() {
     }
 
     if (query.startsWith(`${C.prefix}valoper1`)) {
-      nav(`/${C.id}/validators?q=${encodeURIComponent(query)}`);
+      nav(`/${C.id}/validators/${query}`);
       setSearchInput('');
       return;
     }
@@ -161,7 +163,7 @@ function Shell() {
   };
 
   const isBlockchainActive = ['/blocks', '/transactions', '/assets', '/parameters', '/ibc', '/contracts', '/block/', '/tx/'].some(p => pathname.includes(p));
-  const isStakingGovActive = ['/validators', '/staking', '/governance'].some(p => pathname.includes(p));
+  const isStakingGovActive = ['/validators', '/uptime', '/staking', '/calculator', '/governance'].some(p => pathname.includes(p));
   const isEcosystemActive = pathname === '/' || pathname.endsWith('/info') || pathname.includes('/contributors');
 
   return (
@@ -208,7 +210,9 @@ function Shell() {
             {openMenu === 'gov' && (
               <div className="nav-drop-menu" role="menu">
                 <NavLink to={to('/validators')} className="nav-drop-item"><BarChart3 size={15} /> Validators</NavLink>
+                <NavLink to={to('/uptime')} className="nav-drop-item"><Activity size={15} /> Uptime</NavLink>
                 <NavLink to={to('/staking')} className="nav-drop-item"><Coins size={15} /> Staking</NavLink>
+                <NavLink to={to('/calculator')} className="nav-drop-item"><Calculator size={15} /> Staking Calculator</NavLink>
                 <NavLink to={to('/governance')} className="nav-drop-item"><Landmark size={15} /> Governance</NavLink>
               </div>
             )}
@@ -285,7 +289,10 @@ function Shell() {
             <Route path="/:chain/block/:h" element={<Block />} />
             <Route path="/:chain/tx/:hash" element={<Tx />} />
             <Route path="/:chain/validators" element={<Validators />} />
+            <Route path="/:chain/validators/:valoper" element={<ValidatorDetail />} />
+            <Route path="/:chain/uptime" element={<Uptime />} />
             <Route path="/:chain/staking" element={<Staking />} />
+            <Route path="/:chain/calculator" element={<StakingCalculator />} />
             <Route path="/:chain/governance" element={<Governance />} />
             <Route path="/:chain/account/:addr" element={<Account />} />
             <Route path="/:chain/ibc" element={<Ibc />} />

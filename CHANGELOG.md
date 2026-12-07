@@ -2,6 +2,21 @@
 
 All notable changes to **Scan Explorer** (`luxa-network/Scan-Explorer`) are documented in this file.
 
+## [v0.3.1] — 2026-12-07
+
+### Added & Changed
+- **Contracts Pagination:** Added 20-items-per-page pagination and search filtering on both `Contracts` and `Code IDs` tabs in `/:chain/contracts`.
+- **Dedicated Validator Uptime & Validator Detail:**
+  - Moved live block-signature **Uptime** into its own submenu item (`/:chain/uptime`) under **Staking & Gov**.
+  - Enhanced `/:chain/validators` with status filtering (`Active`, `Inactive`, `Jailed`, `All`), Commission & Max Commission, Delegations, Power share, and validator FAQ.
+  - Added `/:chain/validators/:valoper` (**ValidatorDetail**) with full metadata, Signing Activity (performance %, missed blocks, window), Self-delegation, and paginated Delegators list.
+- **Staking Calculator & Enhanced Account Page:**
+  - Added `/:chain/calculator` (**StakingCalculator**) with network inflation/APR, validator commission adjustment, and compounding options (`None`, `Daily`, `Weekly`, `Monthly`).
+  - Enhanced `/:chain/account/:addr` with **Holdings** summary (Available, Delegated, Reward, Unbonding, Total), **Estimated Reward Rate** with direct link to Calculator, **Delegations** allocation percentages, and **Latest Transactions** (`All` / `Send` / `Receive`).
+- **Unified Contributors Cards & Integration Rules:**
+  - Redesigned **Contributors** cards with a unified black/white/yellow theme, real GitHub avatars, and clean collaboration descriptions without raw RPC/REST URLs.
+  - Updated `CONTRIBUTING.md` and UI guidelines to enforce accepting only non-existing chains and equal, unified integration cards.
+
 ## [v0.3.0] — 2026-12-07
 
 ### Added
