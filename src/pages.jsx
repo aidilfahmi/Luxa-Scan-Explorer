@@ -1286,13 +1286,27 @@ export function StakingCalculator() {
       api('/cosmos/distribution/v1beta1/params').catch(() => null),
     ]);
     const validators = (valsRes?.validators || []).sort((a, b) => (BigInt(b.tokens) > BigInt(a.tokens) ? 1 : -1));
-    const inflation = Number(infRes?.inflation || 0);
+    let inflation = Number(infRes?.inflation || 0);
     const bondedTokens = Number(poolRes?.pool?.bonded_tokens || 0);
     const totalSupply = Number(supRes?.amount?.amount || 0);
     const commTax = Number(distRes?.params?.community_tax || 0);
-    const networkApr = inflation > 0 && bondedTokens > 0 && totalSupply > 0
+    let networkApr = inflation > 0 && bondedTokens > 0 && totalSupply > 0
       ? inflation * (1 - commTax) * (totalSupply / bondedTokens)
       : 0;
+
+    if (networkApr === 0 && bondedTokens > 0) {
+      const [epRes, mpRes] = await Promise.all([
+        api('/osmosis/mint/v1beta1/epoch_provisions').catch(() => null),
+        api('/osmosis/mint/v1beta1/params').catch(() => null),
+      ]);
+      const epochProv = Number(epRes?.epoch_provisions || 0);
+      const stakingProp = Number(mpRes?.params?.distribution_proportions?.staking || 0);
+      if (epochProv > 0 && stakingProp > 0) {
+        const annualStakingMint = epochProv * 365 * stakingProp;
+        networkApr = annualStakingMint / bondedTokens;
+        if (totalSupply > 0) inflation = (epochProv * 365) / totalSupply;
+      }
+    }
     return { validators, networkApr, inflation };
   }, [chain]);
 
