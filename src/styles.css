@@ -354,3 +354,45 @@ tbody tr:hover .val-avatar{transform:scale(1.06);border-color:var(--ac);box-shad
 button,.btn,.kbtn,.connect-btn,.wallet-btn,.keplr-btn,.search-btn,.search-submit,.uptime-toggle-btn,.val-page-btn,.luxa-modal-confirm,.stake-btn,.qstake-btn,.val-refresh-btn,.gov-refresh{font-family:'Poppins',sans-serif;font-weight:700}
 .hero form button,form button,.connect-btn,.wallet-btn,.keplr-btn,.kbtn:not(.on),.search-btn,.search-submit,.uptime-toggle-btn,.val-page-btn,.val-refresh-btn,.stake-btn:not(.ghost),.qstake-btn.primary,.gov-refresh{background:var(--btn-yellow);color:var(--btn-yellow-ink);border:1px solid rgba(204,255,0,.75);box-shadow:0 4px 16px rgba(204,255,0,.22);transition:background-color .16s ease,transform .16s ease,box-shadow .16s ease}
 .hero form button:hover,form button:hover,.connect-btn:hover,.wallet-btn:hover,.keplr-btn:hover,.kbtn:not(.on):hover,.search-btn:hover,.search-submit:hover,.uptime-toggle-btn:hover,.val-page-btn:hover:not(:disabled),.val-refresh-btn:hover:not(:disabled),.stake-btn:not(.ghost):hover,.qstake-btn.primary:hover,.gov-refresh:hover{background:var(--btn-yellow-hover);color:var(--btn-yellow-ink);transform:translateY(-1px);box-shadow:0 6px 22px rgba(204,255,0,.35)}
+
+/* ===== Clean Dropdown Sub-menus & Universal Topbar Search ===== */
+header{z-index:40;gap:14px}
+nav{align-items:center;gap:4px;flex-shrink:0}
+.nav-drop{position:relative}
+.nav-drop-btn{display:inline-flex;align-items:center;gap:7px;background:transparent;border:0;color:var(--mut);padding:6px 12px;border-radius:999px;font:500 14.5px/1.4 Inter,system-ui,sans-serif;cursor:pointer;transition:background .2s,color .2s;white-space:nowrap}
+.nav-drop-btn:hover,.nav-drop.open .nav-drop-btn{background:var(--card);color:var(--tx)}
+.nav-drop-btn.active{background:linear-gradient(90deg,rgba(0,255,204,.14),rgba(56,189,248,.14));color:var(--tx);box-shadow:inset 0 0 0 1px var(--line)}
+.nav-drop-btn .chev{opacity:.75;transition:transform .18s ease}
+.nav-drop.open .nav-drop-btn .chev{transform:rotate(180deg)}
+.nav-drop-menu{position:absolute;left:0;top:calc(100% + 8px);min-width:190px;display:flex;flex-direction:column;gap:3px;padding:8px;background:var(--bg2);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 44px -16px rgba(0,0,0,.75);z-index:60}
+.nav-drop-item{display:flex;align-items:center;gap:9px;padding:8px 11px;border-radius:10px;color:var(--mut);font-size:13.5px;font-weight:500;white-space:nowrap}
+.nav-drop-item:hover,.nav-drop-item.active{background:var(--card);color:var(--tx);text-decoration:none}
+.top-search{flex:1;max-width:340px;min-width:180px;margin:0 0 0 auto;padding:2px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);display:flex;align-items:center;gap:8px;box-shadow:none}
+.top-search-ico{color:var(--mut);flex-shrink:0}
+.top-search input{padding:6px 2px;font-size:13px;background:transparent;border:0;color:var(--tx)}
+.top-search-kbd{font:600 11px/1 ui-monospace,Consolas,monospace;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:3px 6px;flex-shrink:0;opacity:.8}
+.header-actions{display:inline-flex;align-items:center;gap:8px;flex-shrink:0}
+.header-actions .kbtn{margin-left:0}
+@media(max-width:1040px){
+  header{flex-wrap:wrap;gap:10px}
+  .top-search{order:4;max-width:none;width:100%;margin:0}
+  .header-actions{margin-left:auto}
+}
+@media(max-width:640px){
+  nav{order:3;width:100%;overflow:visible;flex-wrap:wrap}
+  .top-search-kbd{display:none}
+}
+
+/* ===== LUXA Video Ad Banner & Dedicated Parameters Grid ===== */
+.luxa-ad-banner-wrap{max-width:1120px;margin:14px auto 0;padding:0 20px}
+.luxa-ad-banner{position:relative;max-width:860px;margin:0 auto;border-radius:14px;overflow:hidden;border:1px solid color-mix(in srgb,var(--ac) 38%,var(--line));background:#020612;box-shadow:0 12px 32px -14px rgba(0,255,204,.24)}
+.luxa-ad-link{display:block;width:100%}
+.luxa-ad-link video{width:100%;aspect-ratio:1400/250;object-fit:cover;display:block}
+.luxa-ad-badge{position:absolute;top:7px;left:10px;z-index:2;background:rgba(2,8,18,.82);border:1px solid rgba(0,255,204,.35);color:var(--ac);font-size:9.5px;font-weight:800;letter-spacing:.06em;padding:2px 8px;border-radius:6px;pointer-events:none}
+.luxa-ad-close{position:absolute;top:6px;right:8px;z-index:3;width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(2,8,18,.82);color:#cbd5e1;font-size:15px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.luxa-ad-close:hover{color:#fff;border-color:var(--ac)}
+.params-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.param-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.param-row:last-child{border-bottom:0;padding-bottom:2px}
+.param-row span{color:var(--mut)}
+.param-row b{color:var(--tx);font-weight:700}

@@ -1,9 +1,19 @@
 import { getSigningClientAndAddress } from './signingClient.js';
+import { C } from './lib.js';
 
 const VOTE_TYPE_URLS = {
   v1: '/cosmos.gov.v1.MsgVote',
   v1beta1: '/cosmos.gov.v1beta1.MsgVote',
 };
+
+function toBaseUnits(amountStr, decimals = 6) {
+  const clean = String(amountStr ?? '').trim();
+  if (!clean) return 0n;
+  if (!/^\d+(?:\.\d+)?$/.test(clean)) throw new Error('Invalid deposit amount');
+  const [whole, frac = ''] = clean.split('.');
+  const padded = (frac + '0'.repeat(decimals)).slice(0, decimals);
+  return BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(padded || '0');
+}
 
 // Cosmos SDK VoteOption: 1 = yes, 2 = abstain, 3 = no, 4 = no with veto.
 export async function sendVoteTx({ proposalId, option, govVersion = 'v1' }) {
@@ -33,6 +43,58 @@ export async function sendVoteTx({ proposalId, option, govVersion = 'v1' }) {
       'Voted via Scan Explorer',
     );
     if (result.code !== 0) throw new Error(result.rawLog || 'Vote transaction failed');
+    return result.transactionHash;
+  } finally {
+    client.disconnect();
+  }
+}
+
+export async function sendSubmitProposalTx({ title, summary, initialDeposit = '0', govVersion = 'v1' }) {
+  const cleanTitle = String(title || '').trim();
+  const cleanSummary = String(summary || '').trim();
+  if (cleanTitle.length < 3) throw new Error('Proposal title must be at least 3 characters.');
+  if (cleanSummary.length < 10) throw new Error('Proposal description must be at least 10 characters.');
+
+  const depositUnits = toBaseUnits(initialDeposit, C.decimals ?? 6);
+  const initialDepositCoins = depositUnits > 0n ? [{ denom: C.denom, amount: depositUnits.toString() }] : [];
+
+  const { client, address: proposer } = await getSigningClientAndAddress(
+    undefined,
+    'Injective uses ethsecp256k1 signing; submit proposals via Keplr Governance.',
+  );
+  try {
+    const message = govVersion === 'v1beta1'
+      ? {
+          typeUrl: '/cosmos.gov.v1beta1.MsgSubmitProposal',
+          value: {
+            content: {
+              typeUrl: '/cosmos.gov.v1beta1.TextProposal',
+              value: new TextEncoder().encode(JSON.stringify({ title: cleanTitle, description: cleanSummary })),
+            },
+            initialDeposit: initialDepositCoins,
+            proposer,
+          },
+        }
+      : {
+          typeUrl: '/cosmos.gov.v1.MsgSubmitProposal',
+          value: {
+            messages: [],
+            initialDeposit: initialDepositCoins,
+            proposer,
+            metadata: '',
+            title: cleanTitle,
+            summary: cleanSummary,
+            expedited: false,
+          },
+        };
+
+    const result = await client.signAndBroadcast(
+      proposer,
+      [message],
+      'auto',
+      'Submitted via Scan Explorer',
+    );
+    if (result.code !== 0) throw new Error(result.rawLog || 'Proposal submission failed');
     return result.transactionHash;
   } finally {
     client.disconnect();

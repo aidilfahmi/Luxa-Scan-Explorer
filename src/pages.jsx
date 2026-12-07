@@ -1203,6 +1203,11 @@ export function Governance() {
   const [votingId, setVotingId] = useState(null);
   const [notice, setNotice] = useState(null);
   const [tick, setTick] = useState(0);
+  const [showCreate, setShowCreate] = useState(false);
+  const [propTitle, setPropTitle] = useState('');
+  const [propSummary, setPropSummary] = useState('');
+  const [propDeposit, setPropDeposit] = useState('10');
+  const [submittingProp, setSubmittingProp] = useState(false);
 
   const s = useApi(async () => {
     let response;
@@ -1279,6 +1284,30 @@ export function Governance() {
     }
   };
 
+  const handleSubmitProposal = async (event, govVersion) => {
+    event.preventDefault();
+    setSubmittingProp(true);
+    setNotice(null);
+    try {
+      const { sendSubmitProposalTx } = await import('./govTx.js');
+      const txHash = await sendSubmitProposalTx({
+        title: propTitle,
+        summary: propSummary,
+        initialDeposit: propDeposit,
+        govVersion,
+      });
+      setNotice({ ok: true, text: `Proposal submitted. Tx: ${short(txHash, 10)}` });
+      setPropTitle('');
+      setPropSummary('');
+      setShowCreate(false);
+      setTick(value => value + 1);
+    } catch (error) {
+      setNotice({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setSubmittingProp(false);
+    }
+  };
+
   return (
     <Load s={s}>{({ proposals, govVersion, bondedTokens, poolError }) => {
       const counts = proposals.reduce((result, proposal) => {
@@ -1300,11 +1329,58 @@ export function Governance() {
           <div>
             <h2 style={{ margin: 0 }}>Governance — {C.name}</h2>
             <p className="muted" style={{ margin: '4px 0 0' }}>
-              Browse proposals, review on-chain voting results, and vote with Keplr.
+              Browse proposals, submit new proposals, and vote with Spider Vault or Keplr.
             </p>
           </div>
-          <button className="stake-btn ghost" onClick={() => setTick(value => value + 1)}>Refresh</button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="stake-btn" onClick={() => setShowCreate(v => !v)}>
+              {showCreate ? 'Close form' : '+ New Proposal'}
+            </button>
+            <button className="stake-btn ghost" onClick={() => setTick(value => value + 1)}>Refresh</button>
+          </div>
         </div>
+
+        {showCreate && (
+          <form className="card" style={{ marginBottom: 16, padding: 16 }} onSubmit={e => handleSubmitProposal(e, govVersion)}>
+            <h3 style={{ margin: '0 0 10px' }}>Submit Governance Proposal</h3>
+            <div style={{ display: 'grid', gap: 10 }}>
+              <input
+                className="gov-search"
+                style={{ width: '100%' }}
+                value={propTitle}
+                onChange={e => setPropTitle(e.target.value)}
+                placeholder="Proposal title (e.g. Community Parameter Update)"
+                required
+              />
+              <textarea
+                className="gov-search"
+                style={{ width: '100%', minHeight: 88, resize: 'vertical', paddingTop: 10 }}
+                value={propSummary}
+                onChange={e => setPropSummary(e.target.value)}
+                placeholder="Proposal summary & details (at least 10 characters)"
+                required
+              />
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <label className="muted" style={{ fontSize: 13 }}>
+                  Initial Deposit ({C.display}):
+                  <input
+                    className="gov-search"
+                    style={{ width: 130, marginLeft: 8 }}
+                    value={propDeposit}
+                    onChange={e => setPropDeposit(e.target.value)}
+                    placeholder="10"
+                  />
+                </label>
+                <button className="stake-btn" type="submit" disabled={submittingProp}>
+                  {submittingProp ? 'Submitting…' : 'Submit Proposal'}
+                </button>
+                <button className="stake-btn ghost" type="button" onClick={() => setShowCreate(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
 
         {notice && (
           <p className={notice.ok ? 'pill ok' : 'pill bad'} style={{ display: 'inline-block', marginBottom: 14 }}>
@@ -1566,5 +1642,545 @@ export function Contributors() {
         <p className="muted">No contributors listed yet.</p>
       ) : null}
     </section>
+  );
+}
+
+/* ============================================================
+   DEDICATED SCANNER PAGES: BLOCKS · TRANSACTIONS · ASSETS · PARAMETERS · CONTRACTS
+   ============================================================ */
+
+export function BlocksList() {
+  const { chain } = useParams();
+  const [cursor, setCursor] = useState(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => { setCursor(null); }, [chain]);
+
+  const s = useApi(async () => {
+    const latestRes = await api('/cosmos/base/tendermint/v1beta1/blocks/latest');
+    const latestH = Number(latestRes.block?.header?.height || 0);
+    const startH = cursor ? Math.min(latestH, cursor) : latestH;
+    const count = 20;
+    const heights = [];
+    for (let h = startH; h >= 1 && heights.length < count; h--) heights.push(h);
+
+    const blocks = await Promise.all(
+      heights.map(h =>
+        api(`/cosmos/base/tendermint/v1beta1/blocks/${h}`).catch(() => null),
+      ),
+    );
+    const valid = blocks.filter(Boolean).map(b => ({
+      height: Number(b.block?.header?.height || 0),
+      hash: b.block_id?.hash || '',
+      time: b.block?.header?.time || '',
+      proposer: b.block?.header?.proposer_address || '',
+      txs: Array.isArray(b.block?.data?.txs) ? b.block.data.txs.length : 0,
+    }));
+    let avgTime = null;
+    if (valid.length >= 2) {
+      const t0 = new Date(valid[0].time).getTime();
+      const t1 = new Date(valid[valid.length - 1].time).getTime();
+      if (t0 > t1) avgTime = ((t0 - t1) / 1000 / (valid.length - 1)).toFixed(2) + 's';
+    }
+    return { latestH, startH, valid, avgTime };
+  }, [chain, cursor, tick]);
+
+  return (
+    <Load s={s}>{({ latestH, startH, valid, avgTime }) => {
+      const endH = valid.length ? valid[valid.length - 1].height : startH;
+      const totalTxs = valid.reduce((sum, b) => sum + b.txs, 0);
+      return (<>
+        <div className="gov-head">
+          <div>
+            <h2 style={{ margin: 0 }}>Blocks — {C.name}</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>Live block production stream and block metadata.</p>
+          </div>
+          <button className="stake-btn ghost" onClick={() => { setCursor(null); setTick(t => t + 1); }}>Refresh latest</button>
+        </div>
+
+        <div className="cards gov-stats">
+          <Card k="Latest height" v={`#${latestH.toLocaleString()}`} hint={C.chainId} />
+          <Card k="Avg block time" v={avgTime || '—'} hint={`Across ${valid.length} blocks`} />
+          <Card k="Txs in window" v={totalTxs} hint={`Blocks #${endH} – #${startH}`} />
+        </div>
+
+        <Table
+          head={['Height', 'Block Hash', 'Txs', 'Time']}
+          rows={valid.map(b => [
+            <Link key="h" to={to('/block/' + b.height)}><b>#{b.height}</b></Link>,
+            <span key="id" className="mono">{short(b.hash, 12)}</span>,
+            <span key="tx" className={b.txs > 0 ? 'pill ok' : 'muted'}>{b.txs}</span>,
+            <span key="tm" className="muted">{b.time ? ago(b.time) : '—'}</span>,
+          ])}
+        />
+
+        <div className="val-uptime-pager">
+          <button
+            className="val-page-btn"
+            disabled={!cursor || startH >= latestH}
+            onClick={() => setCursor(Math.min(latestH, startH + 20))}
+          >
+            ← Newer
+          </button>
+          <span className="muted" style={{ fontSize: 13 }}>Blocks #{endH} – #{startH}</span>
+          <button
+            className="val-page-btn"
+            disabled={endH <= 1}
+            onClick={() => setCursor(Math.max(1, endH - 1))}
+          >
+            Older →
+          </button>
+        </div>
+      </>);
+    }}</Load>
+  );
+}
+
+export function TransactionsList() {
+  const { chain } = useParams();
+  const [cursor, setCursor] = useState(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => { setCursor(null); }, [chain]);
+
+  const s = useApi(async () => {
+    const latestRes = await api('/cosmos/base/tendermint/v1beta1/blocks/latest');
+    const latestH = Number(latestRes.block?.header?.height || 0);
+    const startH = cursor ? Math.min(latestH, cursor) : latestH;
+    const windowSize = 15;
+    const minH = Math.max(1, startH - windowSize + 1);
+
+    const queries = [];
+    for (let h = startH; h >= minH; h--) {
+      queries.push(
+        api(`/cosmos/tx/v1beta1/txs?events=tx.height%3D${h}&pagination.limit=50`)
+          .catch(() => ({ tx_responses: [] })),
+      );
+    }
+    const pages = await Promise.all(queries);
+    const txs = [];
+    for (const p of pages) {
+      for (const r of (p?.tx_responses || [])) {
+        txs.push({
+          hash: r.txhash,
+          height: Number(r.height || 0),
+          code: Number(r.code || 0),
+          timestamp: r.timestamp || '',
+          types: types(r.tx),
+          gasUsed: r.gas_used || '0',
+        });
+      }
+    }
+    txs.sort((a, b) => b.height - a.height);
+    return { latestH, startH, minH, txs };
+  }, [chain, cursor, tick]);
+
+  return (
+    <Load s={s}>{({ latestH, startH, minH, txs }) => (
+      <>
+        <div className="gov-head">
+          <div>
+            <h2 style={{ margin: 0 }}>Transactions — {C.name}</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>
+              Newest first · Browse transactions from blocks retained by the node.
+            </p>
+          </div>
+          <button className="stake-btn ghost" onClick={() => { setCursor(null); setTick(t => t + 1); }}>Refresh latest</button>
+        </div>
+
+        <div className="cards gov-stats">
+          <Card k="Latest block" v={`#${latestH.toLocaleString()}`} hint={C.chainId} />
+          <Card k="Window scanned" v={`#${minH} – #${startH}`} hint="15-block range" />
+          <Card k="Transactions" v={txs.length} hint="Found in this range" />
+        </div>
+
+        {txs.length ? (
+          <Table
+            head={['Tx Hash', 'Type', 'Block', 'Status', 'Time']}
+            rows={txs.map(t => [
+              <Link key="tx" className="mono" to={to('/tx/' + t.hash)}>{short(t.hash, 10)}</Link>,
+              <span key="tp">{t.types || 'Tx'}</span>,
+              <Link key="bl" to={to('/block/' + t.height)}>#{t.height}</Link>,
+              <Pill key="st" ok={t.code === 0} label={t.code === 0 ? 'Success' : `Err ${t.code}`} />,
+              <span key="tm" className="muted">{t.timestamp ? ago(t.timestamp) : '—'}</span>,
+            ])}
+          />
+        ) : (
+          <div className="card" style={{ padding: 24, textAlign: 'center' }}>
+            <p className="muted" style={{ margin: 0 }}>
+              No transactions in blocks #{minH} – #{startH}. Continue to older blocks.
+            </p>
+          </div>
+        )}
+
+        <div className="val-uptime-pager">
+          <button
+            className="val-page-btn"
+            disabled={!cursor || startH >= latestH}
+            onClick={() => setCursor(Math.min(latestH, startH + 15))}
+          >
+            ← Newer
+          </button>
+          <span className="muted" style={{ fontSize: 13 }}>From block #{startH}</span>
+          <button
+            className="val-page-btn"
+            disabled={minH <= 1}
+            onClick={() => setCursor(Math.max(1, minH - 1))}
+          >
+            Older →
+          </button>
+        </div>
+      </>
+    )}</Load>
+  );
+}
+
+export function Assets() {
+  const { chain } = useParams();
+  const [q, setQ] = useState('');
+
+  const s = useApi(async () => {
+    const [supRes, metaRes, traceRes] = await Promise.all([
+      api('/cosmos/bank/v1beta1/supply?pagination.limit=200').catch(() => ({ supply: [] })),
+      api('/cosmos/bank/v1beta1/denoms_metadata?pagination.limit=200').catch(() => ({ metadatas: [] })),
+      api('/ibc/apps/transfer/v1/denom_traces?pagination.limit=200').catch(() => ({ denom_traces: [] })),
+    ]);
+    const metaMap = new Map();
+    for (const m of (metaRes?.metadatas || [])) metaMap.set(m.base, m);
+
+    const traceMap = new Map();
+    for (const tr of (traceRes?.denom_traces || [])) {
+      traceMap.set(tr.base_denom, tr);
+    }
+
+    const items = (supRes?.supply || []).map(coin => {
+      const denom = String(coin.denom || '');
+      const isIbc = denom.startsWith('ibc/');
+      const isNativePrimary = denom === C.denom;
+      const meta = metaMap.get(denom);
+      let symbol = isNativePrimary ? C.display : (meta?.symbol || meta?.display || denom);
+      let decimals = isNativePrimary ? (C.decimals ?? 6) : 6;
+      if (meta?.denom_units) {
+        const disp = meta.denom_units.find(u => u.denom === (meta.display || meta.symbol));
+        if (disp && Number.isFinite(disp.exponent)) decimals = disp.exponent;
+      }
+      if (!meta && denom.startsWith('u') && denom.length <= 8) {
+        symbol = denom.slice(1).toUpperCase();
+      }
+      return {
+        denom,
+        symbol,
+        name: meta?.name || (isNativePrimary ? C.name : symbol),
+        decimals,
+        amount: coin.amount || '0',
+        kind: isIbc ? 'IBC' : (denom.startsWith('factory/') ? 'Factory' : 'Native'),
+      };
+    });
+
+    items.sort((a, b) => {
+      if (a.denom === C.denom) return -1;
+      if (b.denom === C.denom) return 1;
+      if (a.kind !== b.kind) return a.kind === 'Native' ? -1 : 1;
+      return a.symbol.localeCompare(b.symbol);
+    });
+
+    return { items };
+  }, [chain]);
+
+  return (
+    <Load s={s}>{({ items }) => {
+      const nativeCnt = items.filter(i => i.kind === 'Native').length;
+      const ibcCnt = items.filter(i => i.kind === 'IBC').length;
+      const filtered = items.filter(i =>
+        !q.trim() ||
+        i.symbol.toLowerCase().includes(q.trim().toLowerCase()) ||
+        i.denom.toLowerCase().includes(q.trim().toLowerCase()) ||
+        i.name.toLowerCase().includes(q.trim().toLowerCase()),
+      );
+      return (<>
+        <div className="gov-head">
+          <div>
+            <h2 style={{ margin: 0 }}>Assets — {C.name}</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>Native and IBC on-chain token supplies from bank module.</p>
+          </div>
+        </div>
+
+        <div className="cards gov-stats">
+          <Card k="Total assets" v={items.length} hint="Active on-chain denoms" />
+          <Card k="Native & Factory" v={nativeCnt} hint={C.chainId} />
+          <Card k="IBC Assets" v={ibcCnt} hint="Cross-chain denominations" />
+        </div>
+
+        <input
+          className="gov-search"
+          style={{ marginBottom: 14, width: '100%' }}
+          value={q}
+          onChange={e => setQ(e.target.value)}
+          placeholder="Search asset symbol, name, or ibc/ denom..."
+        />
+
+        <Table
+          head={['Asset', 'Type', 'Total Supply', 'Base Denom']}
+          rows={filtered.map(a => [
+            <span key="s"><b>{a.symbol}</b> <small className="muted">{a.name !== a.symbol ? `(${a.name})` : ''}</small></span>,
+            <span key="k" className={a.kind === 'Native' ? 'pill ok' : 'card-badge'}>{a.kind}</span>,
+            <span key="am" className="mono">{fmt(a.amount, a.decimals)} {a.symbol}</span>,
+            <span key="d" className="mono muted">{a.denom.length > 28 ? short(a.denom, 12) : a.denom} <Copy text={a.denom} /></span>,
+          ])}
+        />
+      </>);
+    }}</Load>
+  );
+}
+
+export function Parameters() {
+  const { chain } = useParams();
+
+  const s = useApi(async () => {
+    const [staking, slashing, dist, mint, inflation, govV1] = await Promise.all([
+      api('/cosmos/staking/v1beta1/params').catch(() => null),
+      api('/cosmos/slashing/v1beta1/params').catch(() => null),
+      api('/cosmos/distribution/v1beta1/params').catch(() => null),
+      api('/cosmos/mint/v1beta1/params').catch(() => null),
+      api('/cosmos/mint/v1beta1/inflation').catch(() => null),
+      api('/cosmos/gov/v1/params/voting').catch(() => null),
+    ]);
+    return {
+      staking: staking?.params || {},
+      slashing: slashing?.params || {},
+      dist: dist?.params || {},
+      mint: mint?.params || {},
+      inflation: inflation?.inflation || null,
+      gov: govV1?.params || govV1?.voting_params || {},
+    };
+  }, [chain]);
+
+  const pct = v => (v == null ? '—' : `${(Number(v) * 100).toFixed(2)}%`);
+  const dur = v => {
+    if (!v) return '—';
+    const sec = parseInt(String(v).replace(/s$/i, ''), 10);
+    if (!Number.isFinite(sec)) return String(v);
+    if (sec >= 86400) return `${(sec / 86400).toFixed(1).replace(/\.0$/, '')} days`;
+    if (sec >= 3600) return `${(sec / 3600).toFixed(1).replace(/\.0$/, '')} hours`;
+    return `${sec}s`;
+  };
+
+  return (
+    <Load s={s}>{({ staking, slashing, dist, mint, inflation, gov }) => (
+      <>
+        <div className="gov-head">
+          <div>
+            <h2 style={{ margin: 0 }}>Chain Parameters — {C.name}</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>Live consensus, staking, slashing, minting, and governance rules.</p>
+          </div>
+        </div>
+
+        <div className="params-grid">
+          <div className="card">
+            <div className="card-top"><small>Staking</small><span className="card-badge">x/staking</span></div>
+            <div className="param-row"><span>Unbonding Time</span><b>{dur(staking.unbonding_time)}</b></div>
+            <div className="param-row"><span>Max Validators</span><b>{staking.max_validators ?? '—'}</b></div>
+            <div className="param-row"><span>Max Entries</span><b>{staking.max_entries ?? '—'}</b></div>
+            <div className="param-row"><span>Bond Denom</span><code>{staking.bond_denom || C.denom}</code></div>
+            <div className="param-row"><span>Min Commission</span><b>{pct(staking.min_commission_rate)}</b></div>
+          </div>
+
+          <div className="card">
+            <div className="card-top"><small>Slashing</small><span className="card-badge">x/slashing</span></div>
+            <div className="param-row"><span>Signed Blocks Window</span><b>{slashing.signed_blocks_window ?? '—'}</b></div>
+            <div className="param-row"><span>Min Signed / Window</span><b>{pct(slashing.min_signed_per_window)}</b></div>
+            <div className="param-row"><span>Downtime Jail Duration</span><b>{dur(slashing.downtime_jail_duration)}</b></div>
+            <div className="param-row"><span>Slash Double Sign</span><b>{pct(slashing.slash_fraction_double_sign)}</b></div>
+            <div className="param-row"><span>Slash Downtime</span><b>{pct(slashing.slash_fraction_downtime)}</b></div>
+          </div>
+
+          <div className="card">
+            <div className="card-top"><small>Mint &amp; Distribution</small><span className="card-badge">x/mint · x/dist</span></div>
+            <div className="param-row"><span>Current Inflation</span><b>{pct(inflation)}</b></div>
+            <div className="param-row"><span>Inflation Max / Min</span><b>{pct(mint.inflation_max)} / {pct(mint.inflation_min)}</b></div>
+            <div className="param-row"><span>Goal Bonded</span><b>{pct(mint.goal_bonded)}</b></div>
+            <div className="param-row"><span>Blocks / Year</span><b>{mint.blocks_per_year ? Number(mint.blocks_per_year).toLocaleString() : '—'}</b></div>
+            <div className="param-row"><span>Community Tax</span><b>{pct(dist.community_tax)}</b></div>
+          </div>
+
+          <div className="card">
+            <div className="card-top"><small>Governance</small><span className="card-badge">x/gov</span></div>
+            <div className="param-row"><span>Voting Period</span><b>{dur(gov.voting_period)}</b></div>
+            <div className="param-row"><span>Quorum</span><b>{pct(gov.quorum)}</b></div>
+            <div className="param-row"><span>Threshold</span><b>{pct(gov.threshold)}</b></div>
+            <div className="param-row"><span>Veto Threshold</span><b>{pct(gov.veto_threshold)}</b></div>
+            <div className="param-row"><span>Max Deposit Period</span><b>{dur(gov.max_deposit_period)}</b></div>
+          </div>
+        </div>
+      </>
+    )}</Load>
+  );
+}
+
+export function Contracts() {
+  const { chain } = useParams();
+  const [tab, setTab] = useState('contracts');
+  const [q, setQ] = useState('');
+  const [queryModal, setQueryModal] = useState(null);
+  const [queryJson, setQueryJson] = useState('{"pool":{}}');
+  const [queryResult, setQueryResult] = useState(null);
+  const [queryBusy, setQueryBusy] = useState(false);
+
+  const s = useApi(async () => {
+    let codesRes;
+    try {
+      codesRes = await api('/cosmwasm/wasm/v1/code?pagination.limit=30&pagination.reverse=true');
+    } catch (err) {
+      return { unsupported: true, error: err instanceof Error ? err.message : String(err), codes: [], contracts: [] };
+    }
+    const codes = codesRes?.code_infos || [];
+    const contractGroups = await Promise.all(
+      codes.map(async code => {
+        const cid = String(code.code_id || '');
+        const listRes = await api(`/cosmwasm/wasm/v1/code/${cid}/contracts?pagination.limit=50`).catch(() => ({ contracts: [] }));
+        const addrs = listRes?.contracts || [];
+        const infos = await Promise.all(
+          addrs.map(addr =>
+            api(`/cosmwasm/wasm/v1/contract/${addr}`)
+              .then(r => ({
+                address: addr,
+                codeId: cid,
+                label: r?.contract_info?.label || 'Contract',
+                creator: r?.contract_info?.creator || code.creator || '',
+                admin: r?.contract_info?.admin || '',
+                createdHeight: r?.contract_info?.created?.block_height || '—',
+              }))
+              .catch(() => ({ address: addr, codeId: cid, label: 'Contract', creator: code.creator || '', admin: '', createdHeight: '—' })),
+          ),
+        );
+        return infos;
+      }),
+    );
+    const contracts = contractGroups.flat();
+    return { unsupported: false, codes, contracts };
+  }, [chain]);
+
+  const runSmartQuery = async e => {
+    e.preventDefault();
+    if (!queryModal) return;
+    setQueryBusy(true);
+    setQueryResult(null);
+    try {
+      JSON.parse(queryJson);
+      const b64 = btoa(unescape(encodeURIComponent(queryJson)));
+      const res = await api(`/cosmwasm/wasm/v1/contract/${queryModal.address}/smart/${encodeURIComponent(b64)}`);
+      setQueryResult({ ok: true, data: JSON.stringify(res?.data ?? res, null, 2) });
+    } catch (err) {
+      setQueryResult({ ok: false, data: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setQueryBusy(false);
+    }
+  };
+
+  return (
+    <Load s={s}>{({ unsupported, codes, contracts }) => {
+      if (unsupported) {
+        return (
+          <div className="card" style={{ padding: 26 }}>
+            <h2 style={{ marginTop: 0 }}>CosmWasm Contracts — {C.name}</h2>
+            <p className="muted" style={{ marginBottom: 0 }}>CosmWasm (<code>/cosmwasm/wasm/v1</code>) is not enabled on this network.</p>
+          </div>
+        );
+      }
+
+      const creators = new Set(contracts.map(c => c.creator).filter(Boolean)).size;
+      const needle = q.trim().toLowerCase();
+      const filteredContracts = contracts.filter(c =>
+        !needle ||
+        c.label.toLowerCase().includes(needle) ||
+        c.address.toLowerCase().includes(needle) ||
+        c.creator.toLowerCase().includes(needle) ||
+        c.codeId.includes(needle),
+      );
+
+      return (<>
+        <div className="gov-head">
+          <div>
+            <h2 style={{ margin: 0 }}>CosmWasm Contracts — {C.name}</h2>
+            <p className="muted" style={{ margin: '4px 0 0' }}>Inspect deployed smart contracts, Code IDs, and run live smart queries.</p>
+          </div>
+        </div>
+
+        <div className="cards gov-stats">
+          <Card k="Contracts" v={contracts.length} hint="Deployed instances" />
+          <Card k="Uploaded Code" v={codes.length} hint="Stored Wasm Code IDs" />
+          <Card k="Contract Creators" v={creators} hint="Unique deployer addresses" />
+        </div>
+
+        <div className="tabs">
+          <button className={tab === 'contracts' ? 'on' : ''} onClick={() => setTab('contracts')}>Contracts ({contracts.length})</button>
+          <button className={tab === 'codes' ? 'on' : ''} onClick={() => setTab('codes')}>Code IDs ({codes.length})</button>
+        </div>
+
+        <input
+          className="gov-search"
+          style={{ marginBottom: 14, width: '100%' }}
+          value={q}
+          onChange={e => setQ(e.target.value)}
+          placeholder="Search label, contract address, creator, or code ID..."
+        />
+
+        {tab === 'contracts' ? (
+          <Table
+            head={['Contract', 'Creator', 'Code', 'Init Block', 'Query']}
+            rows={filteredContracts.map(c => [
+              <div key="l">
+                <b>{c.label}</b>
+                <div className="val-addr mono">{short(c.address, 12)} <Copy text={c.address} /></div>
+              </div>,
+              <Link key="cr" className="mono" to={to('/account/' + c.creator)}>{short(c.creator, 8)}</Link>,
+              <span key="cd" className="card-badge">#{c.codeId}</span>,
+              c.createdHeight !== '—' ? <Link key="bh" to={to('/block/' + c.createdHeight)}>#{c.createdHeight}</Link> : '—',
+              <button
+                key="qr"
+                className="stake-btn ghost"
+                style={{ padding: '4px 10px', fontSize: 12 }}
+                onClick={() => { setQueryModal(c); setQueryResult(null); }}
+              >
+                Query
+              </button>,
+            ])}
+          />
+        ) : (
+          <Table
+            head={['Code ID', 'Creator', 'Checksum']}
+            rows={codes.map(code => [
+              <span key="id" className="card-badge">#{code.code_id}</span>,
+              <Link key="cr" className="mono" to={to('/account/' + code.creator)}>{short(code.creator, 10)}</Link>,
+              <span key="ch" className="mono muted">{short(code.data_hash, 14)} <Copy text={code.data_hash} /></span>,
+            ])}
+          />
+        )}
+
+        {queryModal && (
+          <div className="modal" onClick={() => setQueryModal(null)}>
+            <div className="sheet" onClick={e => e.stopPropagation()} style={{ maxWidth: 560 }}>
+              <button className="x" onClick={() => setQueryModal(null)} aria-label="Close">✕</button>
+              <h3 style={{ marginTop: 0 }}>Smart Query — {queryModal.label}</h3>
+              <p className="mono muted" style={{ fontSize: 12, marginTop: -6 }}>{queryModal.address}</p>
+              <form onSubmit={runSmartQuery} style={{ flexDirection: 'column', gap: 10, padding: 12 }}>
+                <textarea
+                  className="mono"
+                  style={{ width: '100%', minHeight: 90, background: 'transparent', border: 0, color: 'var(--tx)', outline: 'none' }}
+                  value={queryJson}
+                  onChange={e => setQueryJson(e.target.value)}
+                />
+                <button type="submit" disabled={queryBusy}>{queryBusy ? 'Querying…' : 'Run Smart Query'}</button>
+              </form>
+              {queryResult && (
+                <pre className={queryResult.ok ? '' : 'err'} style={{ marginTop: 12, maxHeight: 240 }}>
+                  {queryResult.data}
+                </pre>
+              )}
+            </div>
+          </div>
+        )}
+      </>);
+    }}</Load>
   );
 }
