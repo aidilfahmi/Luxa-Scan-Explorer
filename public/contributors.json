@@ -34,5 +34,11 @@
     "role": "Validator & RPC Provider",
     "github": "https://github.com/OneNov0209",
     "contribution": "LUXA-1 validator; Public RPC: https://luxa-rpc.onenov.xyz; REST API: https://luxa-api.onenov.xyz"
+  },
+  {
+    "name": "NodeSafe",
+    "role": "Validator, RPC Provider & Explorer",
+    "github": "https://github.com/cryptogemfunds",
+    "contribution": "LUXA-1 validator; Public RPC: https://rpc.nodesafe-app.xyz/luxa; REST API: https://api.nodesafe-app.xyz/luxa; gRPC: grpc-luxa.nodesafe-app.xyz:443; Explorer: https://explorer.nodesafe-app.xyz/luxa; LUXA endpoints registered in cosmos/chain-registry (#8080, #8117)"
   }
 ]
