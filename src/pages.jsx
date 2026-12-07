@@ -281,14 +281,220 @@ export function Networks({ chains: networkList = chains, onSelectChain } = {}) {
   );
 }
 
+const COINGECKO_IDS = {
+  osmosis: 'osmosis',
+  cosmoshub: 'cosmos',
+  celestia: 'celestia',
+  akash: 'akash-network',
+  injective: 'injective-protocol',
+  genesisl1: 'genesis-l1',
+};
+const cgCache = new Map();
+
+function PriceChartCard({ chainId, symbol }) {
+  const cgId = C.coingeckoId || COINGECKO_IDS[chainId] || null;
+  const [state, setState] = useState(() => (cgId && cgCache.has(cgId) ? { loading: false, ...cgCache.get(cgId) } : { loading: Boolean(cgId), data: null, error: '' }));
+  const [hoverIdx, setHoverIdx] = useState(null);
+
+  useEffect(() => {
+    if (!cgId) {
+      setState({ loading: false, data: null, error: '' });
+      return undefined;
+    }
+    const cached = cgCache.get(cgId);
+    if (cached && Date.now() - cached.ts < 120000) {
+      setState({ loading: false, ...cached });
+      return undefined;
+    }
+    const ctrl = new AbortController();
+    setState(s => ({ ...s, loading: true, error: '' }));
+    Promise.all([
+      fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(cgId)}&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true`, { signal: ctrl.signal }).then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      }),
+      fetch(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(cgId)}/market_chart?vs_currency=usd&days=1`, { signal: ctrl.signal }).then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      }),
+    ])
+      .then(([priceRes, chartRes]) => {
+        const coin = priceRes?.[cgId] || {};
+        const prices = Array.isArray(chartRes?.prices) ? chartRes.prices : [];
+        const payload = {
+          ts: Date.now(),
+          data: {
+            price: Number(coin.usd || 0),
+            change24h: Number(coin.usd_24h_change || 0),
+            vol24h: Number(coin.usd_24h_vol || 0),
+            points: prices.map(([t, p]) => ({ t, p: Number(p) })).filter(x => Number.isFinite(x.p)),
+          },
+          error: '',
+        };
+        cgCache.set(cgId, payload);
+        setState({ loading: false, ...payload });
+      })
+      .catch(err => {
+        if (err?.name !== 'AbortError') setState({ loading: false, data: null, error: 'Market feed temporarily unavailable' });
+      });
+    return () => ctrl.abort();
+  }, [cgId]);
+
+  const fmtUsd = v => {
+    if (!Number.isFinite(v) || v === 0) return '$0.00';
+    if (v >= 1) return `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
+    return `$${v.toFixed(4)}`;
+  };
+  const fmtVol = v => {
+    if (!Number.isFinite(v) || v <= 0) return '—';
+    if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
+    if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+    if (v >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
+    return `$${v.toFixed(0)}`;
+  };
+
+  if (!cgId) {
+    return (
+      <div className="card price-chart-card">
+        <div>
+          <span className="k">Price — {symbol}</span>
+          <div className="price-main">
+            <span className="price-val">Pre-listing</span>
+            <span className="pill ok">On-chain DEX</span>
+          </div>
+          <p className="muted" style={{ marginTop: 12, fontSize: 13.5 }}>
+            {symbol} trades natively on LDEX CosmWasm pools. Live CoinGecko market chart will appear automatically upon listing.
+          </p>
+        </div>
+        <div className="price-chart-foot">
+          <span>DEX: LDEX Hybrid Exchange</span>
+          <a href="https://ldex.luxaecosystem.xyz" target="_blank" rel="noopener noreferrer">Trade on LDEX ↗</a>
+        </div>
+      </div>
+    );
+  }
+
+  const d = state.data;
+  const pts = d?.points || [];
+  const isUp = (d?.change24h ?? 0) >= 0;
+  const strokeColor = isUp ? '#4ade80' : '#f87171';
+  const gradId = `cg-grad-${chainId}`;
+
+  const W = 600;
+  const H = 160;
+  const padL = 48;
+  const padR = 8;
+  const padT = 10;
+  const padB = 10;
+
+  let pathD = '';
+  let areaD = '';
+  let minP = 0;
+  let maxP = 0;
+  const coords = [];
+
+  if (pts.length > 1) {
+    minP = Math.min(...pts.map(x => x.p));
+    maxP = Math.max(...pts.map(x => x.p));
+    const span = maxP - minP || (maxP * 0.01) || 1;
+    const innerW = W - padL - padR;
+    const innerH = H - padT - padB;
+    pts.forEach((pt, i) => {
+      const x = padL + (i / (pts.length - 1)) * innerW;
+      const y = padT + (1 - (pt.p - minP) / span) * innerH;
+      coords.push({ x, y, ...pt });
+    });
+    pathD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    areaD = `${pathD} L${coords[coords.length - 1].x.toFixed(1)},${H - padB} L${coords[0].x.toFixed(1)},${H - padB} Z`;
+  }
+
+  const activePt = hoverIdx !== null && coords[hoverIdx] ? coords[hoverIdx] : null;
+  const ticks = pts.length > 1 ? [maxP, (maxP + minP) / 2, minP] : [];
+
+  return (
+    <div className="card price-chart-card">
+      <div className="price-chart-head">
+        <div>
+          <span className="k">Price (24h)</span>
+          <div className="price-main">
+            <span className="price-val">{state.loading ? '…' : d ? fmtUsd(d.price) : 'N/A'}</span>
+            {d && (
+              <span className={`price-chg ${isUp ? 'up' : 'dn'}`}>
+                ({isUp ? '+' : ''}{d.change24h.toFixed(2)}%)
+              </span>
+            )}
+          </div>
+        </div>
+        <span className="card-badge">{symbol} / USD</span>
+      </div>
+
+      <div className="price-svg-wrap" onMouseLeave={() => setHoverIdx(null)}>
+        {state.error && <p className="muted" style={{ fontSize: 13 }}>{state.error}</p>}
+        {!state.error && pts.length > 1 && (
+          <>
+            <svg
+              viewBox={`0 0 ${W} ${H}`}
+              preserveAspectRatio="none"
+              onMouseMove={e => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relX = ((e.clientX - rect.left) / rect.width) * W;
+                const ratio = Math.max(0, Math.min(1, (relX - padL) / (W - padL - padR)));
+                setHoverIdx(Math.round(ratio * (coords.length - 1)));
+              }}
+            >
+              <defs>
+                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
+                  <stop offset="100%" stopColor={strokeColor} stopOpacity="0.01" />
+                </linearGradient>
+              </defs>
+              {ticks.map((t, idx) => {
+                const y = padT + (idx / 2) * (H - padT - padB);
+                return (
+                  <g key={idx}>
+                    <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="rgba(148,163,184,0.16)" strokeWidth="1" />
+                    <text x={0} y={y + 4} fill="#94a3b8" fontSize="10" fontFamily="ui-monospace,monospace">{fmtUsd(t)}</text>
+                  </g>
+                );
+              })}
+              <path d={areaD} fill={`url(#${gradId})`} />
+              <path d={pathD} fill="none" stroke={strokeColor} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
+              {activePt && (
+                <>
+                  <line x1={activePt.x} y1={padT} x2={activePt.x} y2={H - padB} stroke="rgba(148,163,184,0.45)" strokeDasharray="3 3" />
+                  <circle cx={activePt.x} cy={activePt.y} r="4.5" fill={strokeColor} stroke="#060e1a" strokeWidth="2" />
+                </>
+              )}
+            </svg>
+            {activePt && (
+              <div className="price-tooltip mono">
+                {fmtUsd(activePt.p)} · {new Date(activePt.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="price-chart-foot">
+        <span>24h Volume: <b>{d ? fmtVol(d.vol24h) : '—'}</b></span>
+        <a href={`https://www.coingecko.com/en/coins/${cgId}`} target="_blank" rel="noopener noreferrer">
+          Chart by CoinGecko.com ↗
+        </a>
+      </div>
+    </div>
+  );
+}
+
 export function Home() {
   const { chain } = useParams();
   const s = useApi(async () => {
-    const [latest, sup, vals, pool] = await Promise.all([
+    const [latest, sup, vals, pool, infRes] = await Promise.all([
       api('/cosmos/base/tendermint/v1beta1/blocks/latest'),
       api('/cosmos/bank/v1beta1/supply/by_denom?denom=' + C.denom),
       api(BONDED),
-      api('/cosmos/staking/v1beta1/pool')]);
+      api('/cosmos/staking/v1beta1/pool'),
+      api('/cosmos/mint/v1beta1/inflation').catch(() => null),
+    ]);
     const h = Number(latest.block.header.height);
     const prev = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(i => api('/cosmos/base/tendermint/v1beta1/blocks/' + (h - i)).catch(() => null)));
     const blocks = [latest, ...prev.filter(Boolean)];
@@ -304,7 +510,9 @@ export function Home() {
       h, blocks, avgBlockTime, recentTxs,
       supply: BigInt(sup.amount.amount),
       staked: BigInt(pool.pool.bonded_tokens),
-      vals: vals.validators.length };
+      vals: vals.validators.length,
+      inflation: infRes?.inflation != null ? Number(infRes.inflation) : null,
+    };
   }, [chain], 8000);
   return (
     <Load s={s}>{d => {
@@ -319,39 +527,29 @@ export function Home() {
           <span>Token: <b>{C.display}</b> ({C.decimals ?? 6} dec)</span>
           <span className="strip-right"><span className="live">● Live</span> {d.avgBlockTime ? `~${d.avgBlockTime} block time` : 'Synced'}</span>
         </div>
-        <div className="cards">
-          <Card
-            k="Latest block"
-            badge={d.avgBlockTime ? `~${d.avgBlockTime}` : 'LIVE'}
-            v={<Link to={to('/block/' + d.h)}>{d.h.toLocaleString()}</Link>}
-            hint={`${d.recentTxs} txs in last ${d.blocks.length} blocks`}
-          />
-          <Card
-            k="Active validators"
-            badge="CONSENSUS"
-            v={d.vals}
-            hint="Bonded nodes securing the network"
-          />
-          <Card
-            k="Total supply"
-            badge={C.display}
-            v={
-              <span className="exact-val" title={`${fmt(d.supply)} ${C.display}`}>
-                {fmtCompact(d.supply)} {assetBadge}
-              </span>
-            }
-            hint={`Not bonded: ${fmtCompact(notBonded)} ${C.display}`}
-          />
-          <Card
-            k="Bonded / Staked"
-            badge={`${pct}%`}
-            v={
-              <span className="exact-val" title={`${fmt(d.staked)} ${C.display}`}>
-                {fmtCompact(d.staked)} {assetBadge}
-              </span>
-            }
-            hint={`${pct}% of total supply is staked`}
-          />
+
+        <div className="price-hero-grid">
+          <PriceChartCard chainId={C.id} symbol={C.display} />
+          <div className="price-side-stack">
+            <Card
+              k="Height"
+              badge={d.avgBlockTime ? `~${d.avgBlockTime}` : 'LIVE'}
+              v={<Link to={to('/block/' + d.h)}>{d.h.toLocaleString()}</Link>}
+              hint={`${d.recentTxs} txs in last ${d.blocks.length} blocks`}
+            />
+            <Card
+              k="Staked"
+              badge={`${pct}%`}
+              v={<span className="exact-val" title={`${fmt(d.staked)} / ${fmt(d.supply)} ${C.display}`}>{fmtCompact(d.staked)} / {fmtCompact(d.supply)}</span>}
+              hint={`Not bonded: ${fmtCompact(notBonded)} ${C.display}`}
+            />
+            <Card
+              k="Inflation"
+              badge={`${d.vals} Validators`}
+              v={d.inflation !== null ? `${(d.inflation * 100).toFixed(2)}%` : '0.00%'}
+              hint={`${d.vals} bonded consensus nodes`}
+            />
+          </div>
         </div>
         <h2>Recent block stream <span className="live">● live</span></h2>
         <div className="block-strip">
