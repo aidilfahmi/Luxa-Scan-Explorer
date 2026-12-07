@@ -2917,7 +2917,11 @@ export function ContractDetail() {
           <Link to={to('/contracts')}>Contracts</Link> / <span>{info.label || short(addr, 12)}</span>
         </div>
 
-        <Card title={<><span>📄 {info.label || 'CosmWasm Contract'}</span><Pill ok label={`Code #${info.code_id || '—'}`} /></>}>
+        <div className="card" style={{ padding: 22, marginTop: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+            <h2 style={{ margin: 0 }}>📄 {info.label || 'CosmWasm Contract'}</h2>
+            <Pill ok label={`Code #${info.code_id || '—'}`} />
+          </div>
           <div className="kv">
             <div>Contract address</div>
             <div className="mono">{addr} <Copy text={addr} /></div>
@@ -2940,38 +2944,44 @@ export function ContractDetail() {
             <div>Code checksum</div>
             <div className="mono" style={{ wordBreak: 'break-all' }}>{checksum ? <>{checksum} <Copy text={checksum} /></> : '—'}</div>
           </div>
-        </Card>
+        </div>
 
         <div className="tabs" style={{ marginTop: 18, marginBottom: 14 }}>
-          <button type="button" className={`tab ${tab === 'txs' ? 'on' : ''}`} onClick={() => setTab('txs')}>Executed transactions ({txs.length})</button>
-          <button type="button" className={`tab ${tab === 'events' ? 'on' : ''}`} onClick={() => setTab('events')}>Contract events ({events.length})</button>
-          <button type="button" className={`tab ${tab === 'assets' ? 'on' : ''}`} onClick={() => setTab('assets')}>Assets ({balances.length})</button>
-          <button type="button" className={`tab ${tab === 'history' ? 'on' : ''}`} onClick={() => setTab('history')}>History ({history.length})</button>
-          <button type="button" className={`tab ${tab === 'state' ? 'on' : ''}`} onClick={() => setTab('state')}>State ({models.length})</button>
-          <button type="button" className={`tab ${tab === 'queries' ? 'on' : ''}`} onClick={() => setTab('queries')}>Queries</button>
+          <button type="button" className={tab === 'txs' ? 'on' : ''} onClick={() => setTab('txs')}>Executed transactions ({txs.length})</button>
+          <button type="button" className={tab === 'events' ? 'on' : ''} onClick={() => setTab('events')}>Contract events ({events.length})</button>
+          <button type="button" className={tab === 'assets' ? 'on' : ''} onClick={() => setTab('assets')}>Assets ({balances.length})</button>
+          <button type="button" className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History ({history.length})</button>
+          <button type="button" className={tab === 'state' ? 'on' : ''} onClick={() => setTab('state')}>State ({models.length})</button>
+          <button type="button" className={tab === 'queries' ? 'on' : ''} onClick={() => setTab('queries')}>Queries</button>
         </div>
 
         {tab === 'txs' && (
-          <Card title="Executed transactions">
-            <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 6px' }}>Executed transactions</h3>
+            <p className="muted" style={{ fontSize: 12, margin: '0 0 14px' }}>
               Transactions retained by the current node. Older history may be unavailable; counts are not lifetime totals.
             </p>
             <Table
-              head={['Status', 'Hash', 'Type', 'Height', 'When']}
-              rows={txs.map(tx => [
-                <Pill key="st" ok={tx.code === 0} label={tx.code === 0 ? 'Success' : 'Failed'} />,
-                <span key="h" className="mono"><Link to={to('/tx/' + tx.txhash)}>{short(tx.txhash, 10)}</Link> <Copy text={tx.txhash} /></span>,
-                <span key="t" className="tag">{types(tx)[0] || 'Execute Contract'}</span>,
-                <Link key="ht" to={to('/block/' + tx.height)} className="mono">{tx.height}</Link>,
-                <span key="w" className="muted">{ago(tx.timestamp)}</span>,
-              ])}
+              head={['Status', 'Hash', 'Type', 'From', 'Height', 'When']}
+              rows={txs.map(tx => {
+                const sender = tx.tx?.body?.messages?.[0]?.sender || tx.tx?.body?.messages?.[0]?.from_address || '';
+                return [
+                  <Pill key="st" ok={tx.code === 0} label={tx.code === 0 ? 'Success' : 'Failed'} />,
+                  <span key="h" className="mono"><Link to={to('/tx/' + tx.txhash)}>{short(tx.txhash, 10)}</Link> <Copy text={tx.txhash} /></span>,
+                  <span key="t" className="tag">{types(tx)[0] || 'Execute Contract'}</span>,
+                  sender ? <span key="fr" className="mono"><Link to={to('/account/' + sender)}>{short(sender, 8)}</Link> <Copy text={sender} /></span> : '—',
+                  <Link key="ht" to={to('/block/' + tx.height)} className="mono">{tx.height}</Link>,
+                  <span key="w" className="muted">{ago(tx.timestamp)}</span>,
+                ];
+              })}
               empty="No executed transactions found on this node."
             />
-          </Card>
+          </div>
         )}
 
         {tab === 'events' && (
-          <Card title="Contract events">
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 12px' }}>Contract events</h3>
             <Table
               head={['Tx Hash', 'Height', 'Event Type', 'Attributes']}
               rows={events.map(ev => [
@@ -2986,24 +2996,26 @@ export function ContractDetail() {
               ])}
               empty="No contract events recorded in retained transactions."
             />
-          </Card>
+          </div>
         )}
 
         {tab === 'assets' && (
-          <Card title="Contract balances">
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 12px' }}>Assets</h3>
             <Table
               head={['Denom', 'Amount']}
               rows={balances.map(b => [
                 <span key="d" className="mono">{b.denom}</span>,
-                <span key="a" className="mono">{b.denom === C.denom ? `${fmt(b.amount)} ${C.sym}` : b.amount}</span>,
+                <span key="a" className="mono">{b.denom === C.denom ? `${fmt(b.amount)} ${C.display}` : b.amount}</span>,
               ])}
               empty="Contract holds no native balances."
             />
-          </Card>
+          </div>
         )}
 
         {tab === 'history' && (
-          <Card title="Code migration & instantiation history">
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 12px' }}>Code migration &amp; instantiation history</h3>
             <Table
               head={['Operation', 'Code ID', 'Block', 'Message']}
               rows={history.map((h, i) => [
@@ -3014,28 +3026,37 @@ export function ContractDetail() {
               ])}
               empty="No contract history entries."
             />
-          </Card>
+          </div>
         )}
 
         {tab === 'state' && (
-          <Card title="Raw contract state (first 50 keys)">
-            <Table
-              head={['Key', 'Value']}
-              rows={models.map((m, i) => [
-                <span key="k" className="mono" style={{ wordBreak: 'break-all' }}>{decodeHexKey(m.key)}</span>,
-                <pre key="v" style={{ margin: 0, maxHeight: 140, fontSize: 11 }}>{decodeB64Val(m.value)}</pre>,
-              ])}
-              empty="No state keys returned."
-            />
-          </Card>
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 6px' }}>State ({models.length})</h3>
+            <p className="muted" style={{ fontSize: 12.5, margin: '0 0 14px' }}>
+              Stored key/value pairs. UTF-8 and JSON are decoded where possible; binary keys remain hex and binary values remain Base64.
+            </p>
+            {models.length === 0 ? (
+              <p className="muted">No state keys returned.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {models.map((m, i) => (
+                  <div key={i} style={{ padding: 14, border: '1px solid var(--line)', borderRadius: 12, background: 'var(--bg)' }}>
+                    <div className="mono" style={{ fontWeight: 700, marginBottom: 8, wordBreak: 'break-all' }}>{decodeHexKey(m.key)}</div>
+                    <pre style={{ margin: 0, maxHeight: 240, fontSize: 12, overflowX: 'auto' }}>{decodeB64Val(m.value)}</pre>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {tab === 'queries' && (
-          <Card title="Smart Query">
+          <div className="card" style={{ padding: 20 }}>
+            <h3 style={{ margin: '0 0 12px' }}>Smart Query</h3>
             <form onSubmit={runSmartQuery} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <textarea
                 className="mono"
-                style={{ width: '100%', minHeight: 110, background: 'var(--bg)', border: '1px solid var(--bd)', borderRadius: 8, padding: 10, color: 'var(--tx)', outline: 'none' }}
+                style={{ width: '100%', minHeight: 110, background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 8, padding: 10, color: 'var(--tx)', outline: 'none' }}
                 value={queryJson}
                 onChange={e => setQueryJson(e.target.value)}
               />
@@ -3048,7 +3069,7 @@ export function ContractDetail() {
                 {queryResult.data}
               </pre>
             )}
-          </Card>
+          </div>
         )}
       </>);
     }}</Load>
