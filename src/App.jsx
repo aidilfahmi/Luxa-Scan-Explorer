@@ -3,7 +3,7 @@ import { HashRouter, Routes, Route, NavLink, Link, useNavigate, useLocation } fr
 import { C, chains, selectChain } from './lib.js';
 import {
   Networks, Home, Block, Tx, Validators, Staking, Governance, Account, Ibc, ChainInfo, Contributors,
-  BlocksList, TransactionsList, Assets, Parameters, Contracts,
+  BlocksList, TransactionsList, Assets, Parameters, Contracts, ContractDetail,
 } from './pages.jsx';
 import {
   Home as HomeIcon, BarChart3, Globe, Network, Info, Coins, Landmark, Users,
@@ -281,6 +281,7 @@ function Shell() {
             <Route path="/:chain/assets" element={<Assets />} />
             <Route path="/:chain/parameters" element={<Parameters />} />
             <Route path="/:chain/contracts" element={<Contracts />} />
+            <Route path="/:chain/contracts/:addr" element={<ContractDetail />} />
             <Route path="/:chain/block/:h" element={<Block />} />
             <Route path="/:chain/tx/:hash" element={<Tx />} />
             <Route path="/:chain/validators" element={<Validators />} />

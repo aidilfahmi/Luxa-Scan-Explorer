@@ -2056,7 +2056,7 @@ export function Contracts() {
         return infos;
       }),
     );
-    const contracts = contractGroups.flat();
+    const contracts = contractGroups.flat().sort((a, b) => (Number(b.createdHeight) || 0) - (Number(a.createdHeight) || 0));
     return { unsupported: false, codes, contracts };
   }, [chain]);
 
@@ -2130,7 +2130,7 @@ export function Contracts() {
             head={['Contract', 'Creator', 'Code', 'Init Block', 'Query']}
             rows={filteredContracts.map(c => [
               <div key="l">
-                <b>{c.label}</b>
+                <Link to={to('/contracts/' + c.address)} style={{ color: 'var(--ac)', fontWeight: 700 }}>{c.label}</Link>
                 <div className="val-addr mono">{short(c.address, 12)} <Copy text={c.address} /></div>
               </div>,
               <Link key="cr" className="mono" to={to('/account/' + c.creator)}>{short(c.creator, 8)}</Link>,
@@ -2179,6 +2179,221 @@ export function Contracts() {
               )}
             </div>
           </div>
+        )}
+      </>);
+    }}</Load>
+  );
+}
+
+export function ContractDetail() {
+  const { addr } = useParams();
+  const to = p => '/' + C.id + p;
+  const [tab, setTab] = useState('txs');
+  const [queryJson, setQueryJson] = useState('{\n  "token_info": {}\n}');
+  const [queryResult, setQueryResult] = useState(null);
+  const [queryBusy, setQueryBusy] = useState(false);
+
+  const s = useApi(async () => {
+    need(addr, /^[a-z0-9]{20,90}$/i);
+    const infoRes = await api(`/cosmwasm/wasm/v1/contract/${addr}`);
+    const info = infoRes?.contract_info || {};
+    const [codeRes, balRes, histRes, stateRes, txRes] = await Promise.all([
+      info.code_id ? api(`/cosmwasm/wasm/v1/code/${info.code_id}`).catch(() => null) : Promise.resolve(null),
+      api(`/cosmos/bank/v1beta1/balances/${addr}`).catch(() => ({ balances: [] })),
+      api(`/cosmwasm/wasm/v1/contract/${addr}/history`).catch(() => ({ entries: [] })),
+      api(`/cosmwasm/wasm/v1/contract/${addr}/state?pagination.limit=50`).catch(() => ({ models: [] })),
+      api(`/cosmos/tx/v1beta1/txs?events=${encodeURIComponent(`wasm._contract_address='${addr}'`)}&order_by=ORDER_BY_DESC&pagination.limit=25`)
+        .catch(() => api(`/cosmos/tx/v1beta1/txs?query=${encodeURIComponent(`wasm._contract_address='${addr}'`)}&order_by=ORDER_BY_DESC&pagination.limit=25`).catch(() => ({ tx_responses: [] }))),
+    ]);
+    return {
+      info,
+      checksum: codeRes?.code_info?.data_hash || '',
+      balances: balRes?.balances || [],
+      history: histRes?.entries || [],
+      models: stateRes?.models || [],
+      txs: txRes?.tx_responses || [],
+    };
+  }, [addr]);
+
+  const runSmartQuery = async (e) => {
+    e.preventDefault();
+    setQueryBusy(true);
+    setQueryResult(null);
+    try {
+      const encoded = btoa(unescape(encodeURIComponent(queryJson)));
+      const res = await api(`/cosmwasm/wasm/v1/contract/${addr}/smart/${encoded}`);
+      setQueryResult({ ok: true, data: JSON.stringify(res?.data ?? res, null, 2) });
+    } catch (err) {
+      setQueryResult({ ok: false, data: err?.message || String(err) });
+    } finally {
+      setQueryBusy(false);
+    }
+  };
+
+  const decodeHexKey = (hex) => {
+    try {
+      const bytes = (hex || '').match(/.{1,2}/g)?.map(b => parseInt(b, 16)) || [];
+      const text = new TextDecoder().decode(new Uint8Array(bytes));
+      return /^[\x20-\x7E]+$/.test(text) ? text : `0x${hex}`;
+    } catch {
+      return hex;
+    }
+  };
+
+  const decodeB64Val = (b64) => {
+    try {
+      const text = atob(b64 || '');
+      try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+    } catch {
+      return b64;
+    }
+  };
+
+  return (
+    <Load s={s}>{({ info, checksum, balances, history, models, txs }) => {
+      const events = txs.flatMap(tx =>
+        (tx.events || [])
+          .filter(ev => ev.type === 'wasm' || (ev.attributes || []).some(a => a.value === addr))
+          .map((ev, idx) => ({ txhash: tx.txhash, height: tx.height, timestamp: tx.timestamp, type: ev.type, attrs: ev.attributes || [], idx }))
+      );
+
+      return (<>
+        <div className="crumbs">
+          <Link to={to('/contracts')}>Contracts</Link> / <span>{info.label || short(addr, 12)}</span>
+        </div>
+
+        <Card title={<><span>📄 {info.label || 'CosmWasm Contract'}</span><Pill ok label={`Code #${info.code_id || '—'}`} /></>}>
+          <div className="kv">
+            <div>Contract address</div>
+            <div className="mono">{addr} <Copy text={addr} /></div>
+            <div>Creator</div>
+            <div className="mono">
+              {info.creator ? <><Link to={to('/account/' + info.creator)}>{info.creator}</Link> <Copy text={info.creator} /></> : '—'}
+            </div>
+            <div>Admin</div>
+            <div className="mono">
+              {info.admin ? <><Link to={to('/account/' + info.admin)}>{info.admin}</Link> <Copy text={info.admin} /></> : <span className="muted">Immutable (no admin)</span>}
+            </div>
+            <div>Code ID</div>
+            <div><Link to={to('/contracts')} className="mono">{info.code_id || '—'}</Link></div>
+            <div>Initial block</div>
+            <div>
+              {info.created?.block_height
+                ? <Link to={to('/block/' + info.created.block_height)} className="mono">{Number(info.created.block_height).toLocaleString()}</Link>
+                : '—'}
+            </div>
+            <div>Code checksum</div>
+            <div className="mono" style={{ wordBreak: 'break-all' }}>{checksum ? <>{checksum} <Copy text={checksum} /></> : '—'}</div>
+          </div>
+        </Card>
+
+        <div className="tabs" style={{ marginTop: 18, marginBottom: 14 }}>
+          <button type="button" className={`tab ${tab === 'txs' ? 'on' : ''}`} onClick={() => setTab('txs')}>Executed transactions ({txs.length})</button>
+          <button type="button" className={`tab ${tab === 'events' ? 'on' : ''}`} onClick={() => setTab('events')}>Contract events ({events.length})</button>
+          <button type="button" className={`tab ${tab === 'assets' ? 'on' : ''}`} onClick={() => setTab('assets')}>Assets ({balances.length})</button>
+          <button type="button" className={`tab ${tab === 'history' ? 'on' : ''}`} onClick={() => setTab('history')}>History ({history.length})</button>
+          <button type="button" className={`tab ${tab === 'state' ? 'on' : ''}`} onClick={() => setTab('state')}>State ({models.length})</button>
+          <button type="button" className={`tab ${tab === 'queries' ? 'on' : ''}`} onClick={() => setTab('queries')}>Queries</button>
+        </div>
+
+        {tab === 'txs' && (
+          <Card title="Executed transactions">
+            <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+              Transactions retained by the current node. Older history may be unavailable; counts are not lifetime totals.
+            </p>
+            <Table
+              head={['Status', 'Hash', 'Type', 'Height', 'When']}
+              rows={txs.map(tx => [
+                <Pill key="st" ok={tx.code === 0} label={tx.code === 0 ? 'Success' : 'Failed'} />,
+                <span key="h" className="mono"><Link to={to('/tx/' + tx.txhash)}>{short(tx.txhash, 10)}</Link> <Copy text={tx.txhash} /></span>,
+                <span key="t" className="tag">{types(tx)[0] || 'Execute Contract'}</span>,
+                <Link key="ht" to={to('/block/' + tx.height)} className="mono">{tx.height}</Link>,
+                <span key="w" className="muted">{ago(tx.timestamp)}</span>,
+              ])}
+              empty="No executed transactions found on this node."
+            />
+          </Card>
+        )}
+
+        {tab === 'events' && (
+          <Card title="Contract events">
+            <Table
+              head={['Tx Hash', 'Height', 'Event Type', 'Attributes']}
+              rows={events.map(ev => [
+                <Link key="h" to={to('/tx/' + ev.txhash)} className="mono">{short(ev.txhash, 8)}</Link>,
+                <Link key="ht" to={to('/block/' + ev.height)} className="mono">{ev.height}</Link>,
+                <span key="tp" className="tag">{ev.type}</span>,
+                <div key="at" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {ev.attrs.map((a, i) => (
+                    <span key={i} className="tag mono" style={{ fontSize: 11 }}>{a.key}: {short(a.value || '', 28)}</span>
+                  ))}
+                </div>,
+              ])}
+              empty="No contract events recorded in retained transactions."
+            />
+          </Card>
+        )}
+
+        {tab === 'assets' && (
+          <Card title="Contract balances">
+            <Table
+              head={['Denom', 'Amount']}
+              rows={balances.map(b => [
+                <span key="d" className="mono">{b.denom}</span>,
+                <span key="a" className="mono">{b.denom === C.denom ? `${fmt(b.amount)} ${C.sym}` : b.amount}</span>,
+              ])}
+              empty="Contract holds no native balances."
+            />
+          </Card>
+        )}
+
+        {tab === 'history' && (
+          <Card title="Code migration & instantiation history">
+            <Table
+              head={['Operation', 'Code ID', 'Block', 'Message']}
+              rows={history.map((h, i) => [
+                <span key="op" className="tag">{h.operation || '—'}</span>,
+                <span key="cid" className="mono">#{h.code_id}</span>,
+                <span key="blk" className="mono">{h.updated?.block_height ? <Link to={to('/block/' + h.updated.block_height)}>{h.updated.block_height}</Link> : '—'}</span>,
+                <pre key="msg" style={{ margin: 0, maxHeight: 120, fontSize: 11 }}>{JSON.stringify(h.msg || {}, null, 2)}</pre>,
+              ])}
+              empty="No contract history entries."
+            />
+          </Card>
+        )}
+
+        {tab === 'state' && (
+          <Card title="Raw contract state (first 50 keys)">
+            <Table
+              head={['Key', 'Value']}
+              rows={models.map((m, i) => [
+                <span key="k" className="mono" style={{ wordBreak: 'break-all' }}>{decodeHexKey(m.key)}</span>,
+                <pre key="v" style={{ margin: 0, maxHeight: 140, fontSize: 11 }}>{decodeB64Val(m.value)}</pre>,
+              ])}
+              empty="No state keys returned."
+            />
+          </Card>
+        )}
+
+        {tab === 'queries' && (
+          <Card title="Smart Query">
+            <form onSubmit={runSmartQuery} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <textarea
+                className="mono"
+                style={{ width: '100%', minHeight: 110, background: 'var(--bg)', border: '1px solid var(--bd)', borderRadius: 8, padding: 10, color: 'var(--tx)', outline: 'none' }}
+                value={queryJson}
+                onChange={e => setQueryJson(e.target.value)}
+              />
+              <div>
+                <button type="submit" className="btn" disabled={queryBusy}>{queryBusy ? 'Querying…' : 'Run Smart Query'}</button>
+              </div>
+            </form>
+            {queryResult && (
+              <pre className={queryResult.ok ? '' : 'err'} style={{ marginTop: 12, maxHeight: 320 }}>
+                {queryResult.data}
+              </pre>
+            )}
+          </Card>
         )}
       </>);
     }}</Load>
