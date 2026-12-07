@@ -6,27 +6,34 @@ Thank you for contributing to open-source, zero-backend infrastructure for the *
 
 ## Ways to Contribute
 
-### 1. Register Public Endpoints or Add Networks (`chains.json`)
+### 1. Add a Blockchain or Update Its Primary Endpoints (`chains.json`)
 
-- Add or update CORS-enabled LCD (`https://...`) and CometBFT RPC (`https://...`) endpoints in `chains.json`.
+- Add one entry per distinct blockchain in `chains.json`; do not add another entry for a validator or RPC provider serving an existing chain. For LUXA, keep a single `luxa-1` entry.
+- `chains.json` supports one primary LCD (`lcd`) and RPC (`rpc`) endpoint per chain, plus optional ordered `lcdFallbacks` and `rpcFallbacks` arrays. The explorer tries these endpoints in order and remembers the last healthy endpoint for the current session.
 - Conform to the `Chain` and `Asset` interfaces defined in `src/types/chain.ts`.
 - Place square, transparent PNG or SVG logos (`128x128` or `256x256`) inside `public/logos/<network-id>.png`.
 - Set `"type"` accurately to `"mainnet"` or `"testnet"`.
 - Ensure endpoints return valid `Access-Control-Allow-Origin` headers, as all queries execute directly from the user's browser.
 
-### 2. TypeScript Migration & Code Modernization
+### 2. Add Validator or RPC Provider Details (`public/contributors.json`)
+
+- Add validator and community-provider details only to `public/contributors.json`; these entries do not create network cards.
+- Use the existing four fields: `name`, `role`, `github`, and `contribution`. Keep the contribution concise and include public LUXA RPC/REST URLs when available.
+- Do not add a separate `chains.json` entry for a provider. The Contributors page is where users can find the validator list and their public endpoints.
+
+### 3. TypeScript Migration & Code Modernization
 
 - Help migrate remaining legacy `.js` / `.jsx` modules (`src/lib.js`, `src/keplr.jsx`, `src/pages.jsx`, `src/ui.jsx`) to strict `.ts` / `.tsx` using the shared types in `src/types/chain.ts`.
 - Preserve `BigInt` precision when handling raw on-chain amounts (supporting both 6-decimal and 18-decimal chains) and use `fmtCompact` for summary UI cards.
 
-### 3. Implement Roadmap Features
+### 4. Implement Roadmap Features
 
 - **CosmWasm Contracts:** Code ID browser, contract state/query explorer, and execution history.
 - **Governance Improvements:** Expand proposal details, deposit information, vote breakdowns, and support for additional Cosmos SDK governance versions.
 - **Internationalization (i18n):** Multi-language UI support (English, Arabic, French, Spanish, Russian, and Turkish), including RTL layout support where applicable.
 - **Validator Analytics:** Voting-power history charts, uptime/missed-blocks tracking, and commission breakdown.
 
-### 4. UI/UX Polish & Resilience
+### 5. UI/UX Polish & Resilience
 
 - Improve mobile responsiveness and layout consistency across high-decimal networks.
 - Enhance timeout/error handling and fallback behavior when public LCD endpoints are degraded.
@@ -68,11 +75,11 @@ Thank you for contributing to open-source, zero-backend infrastructure for the *
 
 ## Pull Request Standards
 
-- **Focused Scope:** Keep each PR dedicated to a single network addition, bug fix, or feature.
+- **Focused Scope:** Keep each PR dedicated to a distinct blockchain addition, provider/contributor update, bug fix, or feature. Do not add duplicate chain cards for validator endpoints.
 - **Commit Messages:** Use clear, descriptive prefixes such as `feat:`, `fix:`, `chore:`, `docs:`, or `ci:`.
 - **No Heavy Runtime Dependencies:** Keep the client bundle fast and dependency-light; avoid introducing backend servers or unnecessary UI frameworks.
 - **Visual Verification:** For UI/CSS changes, attach before-and-after screenshots (desktop and mobile) in the PR description.
-- **Endpoint Verification:** For `chains.json` updates, confirm that both `rpc` and `lcd` URLs are live, HTTPS-secured, and CORS-enabled.
+- **Endpoint Verification:** For primary endpoint updates in `chains.json`, confirm that both `rpc` and `lcd` URLs are live, HTTPS-secured, and CORS-enabled. Provider endpoint contributions belong in `public/contributors.json`.
 
 ## Need Help or Want to Coordinate?
 

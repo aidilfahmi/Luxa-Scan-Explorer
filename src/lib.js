@@ -10,8 +10,111 @@ export const selectChain = id => {
 };
 export const BONDED = '/cosmos/staking/v1beta1/validators?status=BOND_STATUS_BONDED&pagination.limit=200';
 
+const healthyEndpoints = new Map();
+const REQUEST_TIMEOUT_MS = 5000;
+
+const normalizeEndpoint = endpoint => endpoint.replace(/\/+$/, '');
+const healthyEndpointKey = (chain, kind) => `${chain.id}:${kind}`;
+const getOrderedEndpoints = (chain, kind) => {
+  const fallbacks = chain[`${kind}Fallbacks`];
+  const endpoints = [chain[kind], ...(Array.isArray(fallbacks) ? fallbacks : [])]
+    .filter(endpoint => typeof endpoint === 'string' && endpoint.trim())
+    .map(normalizeEndpoint);
+  const uniqueEndpoints = [...new Set(endpoints)];
+  const healthyEndpoint = healthyEndpoints.get(healthyEndpointKey(chain, kind));
+  if (healthyEndpoint && uniqueEndpoints.includes(healthyEndpoint)) {
+    return [healthyEndpoint, ...uniqueEndpoints.filter(endpoint => endpoint !== healthyEndpoint)];
+  }
+  return uniqueEndpoints;
+};
+
+export const getPreferredEndpoint = (chain, kind) =>
+  getOrderedEndpoints(chain, kind)[0] || '';
+
+export async function withEndpointFallback(chain, kind, connect) {
+  const endpoints = getOrderedEndpoints(chain, kind);
+  if (!endpoints.length) throw new Error(`${kind.toUpperCase()} endpoint is not configured for this network`);
+
+  let lastError;
+  for (const endpoint of endpoints) {
+    let timeout;
+    try {
+      const connection = Promise.resolve().then(() => connect(endpoint));
+      const result = await Promise.race([
+        connection,
+        new Promise((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error(`${kind.toUpperCase()} connection timed out after ${REQUEST_TIMEOUT_MS} ms`)),
+            REQUEST_TIMEOUT_MS,
+          );
+        }),
+      ]);
+      healthyEndpoints.set(healthyEndpointKey(chain, kind), endpoint);
+      return result;
+    } catch (error) {
+      if (healthyEndpoints.get(healthyEndpointKey(chain, kind)) === endpoint) {
+        healthyEndpoints.delete(healthyEndpointKey(chain, kind));
+      }
+      lastError = error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw lastError;
+}
+
+export async function fetchWithFallback(chain, kind, path, init = {}) {
+  const endpoints = getOrderedEndpoints(chain, kind);
+  if (!endpoints.length) throw new Error(`${kind.toUpperCase()} endpoint is not configured for this network`);
+
+  const pathWithSlash = path.startsWith('/') ? path : `/${path}`;
+  let lastError;
+  for (const endpoint of endpoints) {
+    const requestController = new AbortController();
+    const callerSignal = init.signal;
+    const abortRequest = () => requestController.abort();
+    if (callerSignal?.aborted) {
+      const error = new Error('The request was aborted');
+      error.name = 'AbortError';
+      throw error;
+    }
+    callerSignal?.addEventListener('abort', abortRequest, { once: true });
+    const timeout = setTimeout(() => requestController.abort(), REQUEST_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(`${endpoint}${pathWithSlash}`, {
+        ...init,
+        signal: requestController.signal,
+      });
+      if (response.status === 429 || response.status >= 500) {
+        lastError = new Error(`${kind.toUpperCase()} request failed (HTTP ${response.status}): ${path}`);
+        if (healthyEndpoints.get(healthyEndpointKey(chain, kind)) === endpoint) {
+          healthyEndpoints.delete(healthyEndpointKey(chain, kind));
+        }
+        continue;
+      }
+      if (response.status < 500) healthyEndpoints.set(healthyEndpointKey(chain, kind), endpoint);
+      return response;
+    } catch (error) {
+      if (callerSignal?.aborted) {
+        const abortError = new Error('The request was aborted');
+        abortError.name = 'AbortError';
+        throw abortError;
+      }
+      lastError = error;
+      if (healthyEndpoints.get(healthyEndpointKey(chain, kind)) === endpoint) {
+        healthyEndpoints.delete(healthyEndpointKey(chain, kind));
+      }
+    } finally {
+      clearTimeout(timeout);
+      callerSignal?.removeEventListener('abort', abortRequest);
+    }
+  }
+  throw lastError;
+}
+
 export const api = async p => {
-  const r = await fetch(C.lcd + p);
+  const r = await fetchWithFallback(C, 'lcd', p);
   if (!r.ok) throw new Error(r.status + ' ' + p);
   return r.json();
 };

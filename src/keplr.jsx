@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Wallet, LogOut, Copy, User, Repeat, X } from 'lucide-react';
-import { C, chains } from './lib.js';
+import { C, chains, fetchWithFallback, getPreferredEndpoint } from './lib.js';
 
 const Ctx = createContext(null);
 export const useKeplr = () => useContext(Ctx);
@@ -14,7 +14,8 @@ const bech32 = p => ({
 });
 const cur = c => ({ coinDenom: c.display, coinMinimalDenom: c.denom, coinDecimals: c.decimals ?? 6 });
 const chainInfo = c => ({
-  chainId: c.chainId, chainName: c.name, rpc: c.rpc, rest: c.lcd,
+  chainId: c.chainId, chainName: c.name,
+  rpc: getPreferredEndpoint(c, 'rpc'), rest: getPreferredEndpoint(c, 'lcd'),
   bip44: { coinType: c.coinType ?? 118 }, bech32Config: bech32(c.prefix),
   currencies: [cur(c)], stakeCurrency: cur(c),
   // Check gasPriceStep against the node's minimum-gas-prices before enabling transactions.
@@ -31,6 +32,10 @@ async function connectKeplr(c) {
   try { await k.enable(c.chainId); }
   catch (e) {
     if (!/no chain info/i.test(e?.message || '')) throw e;
+    await Promise.all([
+      fetchWithFallback(c, 'rpc', '/status').then(response => response.arrayBuffer()),
+      fetchWithFallback(c, 'lcd', '/cosmos/base/tendermint/v1beta1/node_info').then(response => response.arrayBuffer()),
+    ]);
     await k.experimentalSuggestChain(chainInfo(c)); // adds the network to Keplr if it is unknown
     await k.enable(c.chainId);
   }
@@ -116,7 +121,11 @@ export function KeplrButton() {
   useEffect(() => {
     if (!chain) { setBal(null); return; }
     let live = true;
-    fetch(`${chain.lcd}/cosmos/bank/v1beta1/balances/${acct.address}`).then(r => r.json())
+    fetchWithFallback(chain, 'lcd', `/cosmos/bank/v1beta1/balances/${acct.address}`)
+      .then(response => {
+        if (!response.ok) throw new Error(`Balance request failed (HTTP ${response.status})`);
+        return response.json();
+      })
       .then(d => { const b = (d.balances || []).find(x => x.denom === chain.denom); if (live) setBal(fmtAmt(b?.amount || '0', chain.decimals ?? 6) + ' ' + chain.display); })
       .catch(() => live && setBal(null));
     return () => { live = false; };

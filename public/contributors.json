@@ -21,30 +21,30 @@
     "name": "Vicky_Pulsican",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/VickyPulsican",
-    "contribution": "Added GenesisL1 mainnet with public RPC/LCD (GL1Infra); LUXA validator and public RPC/REST provider"
+    "contribution": "GenesisL1 network; LUXA validator and public RPC/REST provider"
   },
   {
     "name": "AlxVoy ⚡ ANODE.TEAM",
-    "role": "Validator, RPC Provider & IBC Relayer",
+    "role": "Validator & RPC Provider",
     "github": "https://github.com/Voynitskiy",
-    "contribution": "Public LUXA RPC/LCD endpoints, independent explorer at https://explorer.anode.team/main/luxa/, IBC route dashboard and Hermes relayer infrastructure."
+    "contribution": "LUXA-1 public RPC: https://luxa.rpc.m.anode.team; REST: https://luxa.api.m.anode.team"
   },
   {
     "name": "OneNov",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/OneNov0209",
-    "contribution": "LUXA-1 validator; Public RPC: https://luxa-rpc.onenov.xyz; REST API: https://luxa-api.onenov.xyz"
+    "contribution": "LUXA-1 public RPC: https://luxa-rpc.onenov.xyz; REST: https://luxa-api.onenov.xyz"
   },
   {
     "name": "NodeSafe",
-    "role": "Validator, RPC Provider & Explorer",
+    "role": "Validator & RPC Provider",
     "github": "https://github.com/cryptogemfunds",
-    "contribution": "LUXA-1 validator; Public RPC: https://rpc.nodesafe-app.xyz/luxa; REST API: https://api.nodesafe-app.xyz/luxa; gRPC: grpc-luxa.nodesafe-app.xyz:443; Explorer: https://explorer.nodesafe-app.xyz/luxa; LUXA endpoints registered in cosmos/chain-registry (#8080, #8117)"
+    "contribution": "LUXA-1 public RPC: https://rpc.nodesafe-app.xyz/luxa; REST: https://api.nodesafe-app.xyz/luxa"
   },
   {
     "name": "CodeBlockLabs",
     "role": "Validator & RPC Provider",
     "github": "https://github.com/pramonoutomo",
-    "contribution": "LUXA-1 validator; Public RPC: https://luxa-rpc.codeblocklabs.com; REST API: https://luxa-api.codeblocklabs.com; Hermes IBC relayer (luxa-1 <-> cosmoshub-4)"
+    "contribution": "LUXA-1 public RPC: https://luxa-rpc.codeblocklabs.com; REST: https://luxa-api.codeblocklabs.com"
   }
 ]

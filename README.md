@@ -5,7 +5,7 @@
 
 Open-source, zero-backend block explorer for the **LUXA Network (`luxa-1`)** and the broader Cosmos ecosystem, built with React, Vite, TypeScript, and React Router. It reads directly from public Cosmos SDK LCD (REST) endpoints—no backend or indexer required.
 
-**Supported Networks out of the box:** LUXA (`luxa-1`), Osmosis (`osmosis-1`), Cosmos Hub (`cosmoshub-4`), Celestia (`celestia`), Akash (`akashnet-2`), and Injective (`injective-1`).
+**Supported Networks out of the box:** LUXA (`luxa-1`), Osmosis (`osmosis-1`), Cosmos Hub (`cosmoshub-4`), Celestia (`celestia`), Akash (`akashnet-2`), Injective (`injective-1`), and GenesisL1 (`genesis_29-2`).
 
 **Key Features:**
 - **Live Network Dashboard:** Chain metadata strip, live block height, average block time, active validators, total supply, bonded/not-bonded tokens (`K`/`M`/`B` compact formatting with full-precision tooltips), and real-time recent block stream.
@@ -39,7 +39,7 @@ The LCD server must send CORS headers (`Access-Control-Allow-Origin`) or the bro
 
 ## Add another network
 
-Open `chains.json` and add a new object to the array. Make sure to separate entries with a comma and match the `Chain` interface in `src/types/chain.ts`:
+Open `chains.json` and add one object for each distinct blockchain, matching the `Chain` interface in `src/types/chain.ts`. Do not add duplicate entries for validators or endpoint providers; for example, LUXA (`luxa-1`) must have one network entry:
 
 ```json
 {
@@ -57,7 +57,7 @@ Open `chains.json` and add a new object to the array. Make sure to separate entr
 }
 ```
 
-Replace the example values with the network's details and add its logo to `public/logos/`. Set `"type"` to `"testnet"` to show the network in the Testnet tab.
+Replace the example values with the network's details and add its logo to `public/logos/`. Set `"type"` to `"testnet"` to show the network in the Testnet tab. Each chain entry has one primary `lcd` and `rpc` URL and may include ordered `lcdFallbacks` and `rpcFallbacks` arrays. The explorer retries these endpoints on network errors, timeouts, HTTP 429, and server errors, then remembers the last healthy endpoint for the session. Add validator/provider names and their public LUXA RPC/REST endpoints to `public/contributors.json` instead; use only `name`, `role`, `github`, and `contribution`, as in the existing entries.
 
 ### Adding a Chain Logo
 
@@ -80,7 +80,8 @@ Replace the example values with the network's details and add its logo to `publi
 
 `luxa-explorer` is built as an open-source, community-maintained explorer for **`luxa-1`** and the broader Cosmos ecosystem. Validators, RPC providers, and developers are invited to participate:
 
-- **Add Your Public RPC/LCD Endpoints or Network:** Fork this repository, update `chains.json` with your CORS-enabled LCD/RPC endpoints (plus a logo in `public/logos/`), run `python scripts/validate_chains.py`, and open a Pull Request.
+- **Add a Distinct Network:** Fork this repository and add one chain entry to `chains.json` with its primary CORS-enabled LCD/RPC endpoints and a logo in `public/logos/`. Do not create a new chain entry for a validator or RPC provider serving an existing network.
+- **Add Validator or Provider Details:** Add your name and public LUXA RPC/REST endpoints to `public/contributors.json`; this adds you to Contributors without creating another Networks card.
 - **Host a Validator Mirror:** Deploy your own instance on Cloudflare Pages, Vercel, or Netlify (`npm run build` → `dist/`) and share your mirror URL in our community channels.
 - **Build Roadmap Features & TypeScript Migrations:** Pick an open `good first issue` or a feature from the **Roadmap** above (TypeScript migration, CosmWasm contract viewer, multi-language i18n, or voting-power charts) and submit a PR.
 
@@ -98,4 +99,4 @@ Validators and community builders who contributed networks, RPC/LCD endpoints, o
 | :--- | :--- | :--- |
 | **Yassine Ouaadil** | Founder & Lead Architect (`luxa-1`) | Core Protocol, Explorer & Architecture |
 
-> **Want to add your name?** Open a pull request editing [`public/contributors.json`](public/contributors.json). Add an entry with only `name`, `role`, `github` (your GitHub profile URL), and `contribution`..
+> **Want to add your name?** Open a pull request editing [`public/contributors.json`](public/contributors.json). Add an entry with only `name`, `role`, `github` (your GitHub profile URL), and a concise `contribution` (include your public LUXA RPC/REST endpoints if available).

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { C, chains, BONDED, api, fmt, fmtCompact, short, ago, types, ibcDenom, useApi } from './lib.js';
+import { C, chains, BONDED, api, fetchWithFallback, fmt, fmtCompact, short, ago, types, ibcDenom, useApi } from './lib.js';
 import { Card, Pill, Copy, Table, Load, ValidatorAvatar } from './ui.jsx';
 import { getValidatorLogo } from './validatorLogos.js';
 import { useKeplr } from './keplr.jsx';
@@ -145,6 +145,10 @@ export function Networks({ chains: networkList = chains, onSelectChain } = {}) {
           </button>
         </div>
       </div>
+
+      <p className="err" role="note" style={{ margin: '0 0 16px' }}>
+        Duplicate chains are not accepted. Add each blockchain only once; list validator RPC/LCD endpoints under Contributors.
+      </p>
 
       {visible.length === 0 ? (
         <div className="empty-net">
@@ -420,15 +424,13 @@ export function Validators() {
 
     const controller = new AbortController();
     const { signal } = controller;
-    const rpcUrl = typeof C.rpc === 'string' ? C.rpc.replace(/\/+$/, '') : '';
     setUptimeLoading(true);
     setUptimeError('');
     setUptimeRows([]);
     setUptimeBlockCount(0);
 
     const readRpc = async path => {
-      if (!rpcUrl) throw new Error('RPC endpoint is not configured for this network');
-      const response = await fetch(`${rpcUrl}${path}`, { signal });
+      const response = await fetchWithFallback(C, 'rpc', path, { signal });
       if (!response.ok) throw new Error(`RPC request failed (HTTP ${response.status}): ${path}`);
       const payload = await response.json();
       if (payload.error) throw new Error(payload.error.message || `RPC request failed: ${path}`);

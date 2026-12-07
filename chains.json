@@ -9,62 +9,24 @@
     "display": "LUXA",
     "decimals": 6,
     "lcd": "https://api.luxaecosystem.xyz",
+    "lcdFallbacks": [
+      "https://rest.cosmos.directory/luxa",
+      "https://luxa-api.onenov.xyz",
+      "https://luxa.api.m.anode.team",
+      "https://luxa-api.vickypulsican.com",
+      "https://api.nodesafe-app.xyz/luxa"
+    ],
     "rpc": "https://rpc.luxaecosystem.xyz",
+    "rpcFallbacks": [
+      "https://rpc.cosmos.directory/luxa",
+      "https://luxa-rpc.onenov.xyz",
+      "https://luxa.rpc.m.anode.team",
+      "https://luxa-rpc.vickypulsican.com",
+      "https://rpc.nodesafe-app.xyz/luxa"
+    ],
     "logo": "/logos/logo_luxa.png",
     "gasPriceStep": { "low": 0.01, "average": 0.025, "high": 0.05 },
     "website": "https://luxaecosystem.xyz",
-    "assets": [
-      { "denom": "ushard", "display": "SHARD", "decimals": 6 },
-      { "denom": "uosmo", "display": "OSMO (IBC)", "decimals": 6 }
-    ],
-    "ibcNotes": {
-      "channel-0": "Osmosis testnet · not for use"
-    }
-  },
-  {
-    "id": "luxa-anode",
-    "name": "LUXA — ANODE.TEAM",
-    "chainId": "luxa-1",
-    "type": "mainnet",
-    "prefix": "luxa",
-    "denom": "uluxa",
-    "display": "LUXA",
-    "decimals": 6,
-    "lcd": "https://luxa.api.m.anode.team",
-    "rpc": "https://luxa.rpc.m.anode.team",
-    "logo": "/logos/logo_luxa.png",
-    "gasPriceStep": {
-      "low": 0.01,
-      "average": 0.025,
-      "high": 0.05
-    },
-    "website": "https://anode.team",
-    "assets": [
-      { "denom": "ushard", "display": "SHARD", "decimals": 6 },
-      { "denom": "uosmo", "display": "OSMO (IBC)", "decimals": 6 }
-    ],
-    "ibcNotes": {
-      "channel-0": "Osmosis testnet · not for use"
-    }
-  },
-  {
-    "id": "luxa-codeblocklabs",
-    "name": "LUXA — CodeBlockLabs",
-    "chainId": "luxa-1",
-    "type": "mainnet",
-    "prefix": "luxa",
-    "denom": "uluxa",
-    "display": "LUXA",
-    "decimals": 6,
-    "lcd": "https://luxa-api.codeblocklabs.com",
-    "rpc": "https://luxa-rpc.codeblocklabs.com",
-    "logo": "/logos/logo_luxa.png",
-    "gasPriceStep": {
-      "low": 0.01,
-      "average": 0.025,
-      "high": 0.05
-    },
-    "website": "https://codeblocklabs.com",
     "assets": [
       { "denom": "ushard", "display": "SHARD", "decimals": 6 },
       { "denom": "uosmo", "display": "OSMO (IBC)", "decimals": 6 }

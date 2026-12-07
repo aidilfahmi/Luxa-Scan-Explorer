@@ -49,6 +49,7 @@ def main() -> int:
         return 1
 
     errors: list[str] = []
+    seen_chain_ids: set[str] = set()
 
     for idx, chain in enumerate(chains):
         if not isinstance(chain, dict):
@@ -56,6 +57,13 @@ def main() -> int:
             continue
 
         chain_label = chain.get("id") or f"index {idx}"
+
+        chain_id = chain.get("chainId")
+        if isinstance(chain_id, str) and chain_id.strip():
+            if chain_id in seen_chain_ids:
+                errors.append(f"[{chain_label}] Duplicate chainId '{chain_id}' is not allowed.")
+            else:
+                seen_chain_ids.add(chain_id)
 
         for field, expected_type in REQUIRED_FIELDS.items():
             val = chain.get(field)

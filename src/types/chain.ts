@@ -14,7 +14,9 @@ export interface Chain {
   display: string;
   decimals: number;
   lcd: string;
+  lcdFallbacks?: string[];
   rpc: string;
+  rpcFallbacks?: string[];
   logo?: string;
   website?: string;
   coinType?: number;

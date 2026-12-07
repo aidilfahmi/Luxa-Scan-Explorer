@@ -1,5 +1,5 @@
 import { GasPrice, SigningStargateClient } from '@cosmjs/stargate';
-import { C } from './lib.js';
+import { C, withEndpointFallback } from './lib.js';
 
 export async function getSigningClientAndAddress(expectedAddress, injectiveMessage) {
   if (C.id === 'injective') {
@@ -31,6 +31,10 @@ export async function getSigningClientAndAddress(expectedAddress, injectiveMessa
 
   const averageGasPrice = C.gasPriceStep?.average ?? 0.025;
   const gasPrice = GasPrice.fromString(`${averageGasPrice}${C.denom}`);
-  const client = await SigningStargateClient.connectWithSigner(C.rpc, signer, { gasPrice });
+  const client = await withEndpointFallback(
+    C,
+    'rpc',
+    endpoint => SigningStargateClient.connectWithSigner(endpoint, signer, { gasPrice }),
+  );
   return { client, address };
 }
