@@ -202,6 +202,7 @@ function NetworkPicker() {
             style={{ flex: 1, justifyContent: 'center', minWidth: 130 }}
             onClick={() => setProviderPref('luxa')}
           >
+            <img src="/wallets/luxa_vault.png" alt="Spider Vault" style={{ width: 32, height: 32, objectFit: 'contain', borderRadius: 8 }} />
             <b>Spider Vault</b>
             <span className="badge">{hasSpider ? 'Detected' : 'Extension'}</span>
           </button>
@@ -211,6 +212,7 @@ function NetworkPicker() {
             style={{ flex: 1, justifyContent: 'center', minWidth: 130 }}
             onClick={() => setProviderPref('keplr')}
           >
+            <img src="/wallets/keplr.png" alt="Keplr" style={{ width: 32, height: 32, objectFit: 'contain', borderRadius: 8 }} />
             <b>Keplr</b>
             <span className="badge">{hasKeplr ? 'Detected' : 'Extension'}</span>
           </button>
