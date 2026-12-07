@@ -13,7 +13,7 @@
   },
   {
     "name": "AnnaSot83",
-    "role": "Contributor",
+    "role": "Add support for 5 Cosmos ecosystem networks",
     "github": "https://github.com/AnnaSot83",
     "contribution": "Community contribution to LUXA Explorer"
   },
@@ -28,5 +28,11 @@
     "role": "Validator, RPC Provider & IBC Relayer",
     "github": "https://github.com/Voynitskiy",
     "contribution": "Public LUXA RPC/LCD endpoints, independent explorer at https://explorer.anode.team/main/luxa/, IBC route dashboard and Hermes relayer infrastructure."
+  },
+  {
+    "name": "OneNov",
+    "role": "Validator & RPC Provider",
+    "github": "https://github.com/OneNov0209",
+    "contribution": "LUXA-1 validator; Public RPC: https://luxa-rpc.onenov.xyz; REST API: https://luxa-api.onenov.xyz"
   }
 ]
