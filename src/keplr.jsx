@@ -31,8 +31,8 @@ async function connectSpiderVault(c) {
   const v = window.luxa;
   if (!v) throw new Error('NO_SPIDER');
   let res = null;
-  if (typeof v.connect === 'function') res = await v.connect();
-  else if (typeof v.enable === 'function') res = await v.enable(c.chainId);
+  if (typeof v.enable === 'function') res = await v.enable(c.chainId);
+  else if (typeof v.connect === 'function') res = await v.connect();
 
   let address = typeof res === 'string' ? res : (res?.bech32Address || res?.address || '');
   let name = res?.name || 'Spider Vault';
@@ -108,14 +108,27 @@ export function KeplrProvider({ children }) {
           ? 'Spider Vault not found. Install the Spider Vault extension or switch to Keplr.'
           : m === 'NO_KEPLR'
             ? 'Keplr not found. Install the extension, switch to Spider Vault, or open this page in the Keplr app browser.'
-            : /reject|denied|cancel/i.test(m) ? 'Request cancelled.' : m || 'Could not connect.'
+            : /VAULT_LOCKED/i.test(m)
+              ? 'Spider Vault is locked. Unlock it in the extension popup, then connect again.'
+              : /reject|denied|cancel/i.test(m) ? 'Request cancelled.' : m || 'Could not connect.'
       );
     } finally { setBusy(false); }
   }, [providerPref]);
 
   const disconnect = useCallback(() => {
+    const curChain = ref.current?.id ? chains.find(x => x.id === ref.current.id) : C;
+    try {
+      if (ref.current?.provider === 'luxa' && typeof window.luxa?.disconnect === 'function') {
+        window.luxa.disconnect();
+      } else if (ref.current?.provider === 'keplr' && typeof window.keplr?.disable === 'function' && curChain?.chainId) {
+        window.keplr.disable(curChain.chainId);
+      }
+    } catch { /* ignore */ }
     setAcct(null);
-    try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+    try {
+      localStorage.removeItem(KEY);
+      localStorage.removeItem(WALLET_PROVIDER_KEY);
+    } catch { /* ignore */ }
   }, []);
 
   useEffect(() => { // silently restore the previous session
